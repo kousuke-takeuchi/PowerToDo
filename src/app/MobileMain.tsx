@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
-import { FileText, Pencil, Plus } from "lucide-react";
+import { CalendarRange, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
@@ -32,9 +32,11 @@ import { pushUndo, undoSteps, undoText, type MobileUndo } from "./mobileUndo";
 import { completedOf } from "./completionToast";
 import { dateLabel } from "../mock/data";
 import { useNowTime, useToday } from "./hooks";
-import { useCalendarEvents } from "./useCalendarEvents";
+import { useCalendarEvents, useCalendarEventsBetween } from "./useCalendarEvents";
+import { monthOf, monthRange, projectEvents } from "./calendarTab";
+import { MobileCalendar } from "../views/mobile/MobileCalendar";
 import { useCalendarAccounts } from "./useCalendarAccounts";
-import { eventDays, eventsOn, type ShownEvent } from "./calendarEvents";
+import { calendarProblems, eventDays, eventsOn, type ShownEvent } from "./calendarEvents";
 import { OpenCalendarEventContext } from "./CalendarEventContext";
 import { CalendarEventDetail } from "../components/CalendarEventDetail";
 import { heldFileName, useExternalChanges, useExternalReadFailures } from "./useExternalChanges";
@@ -176,6 +178,10 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const search = useSearch(screen.kind === "search");
   const calAccounts = useCalendarAccounts(screen.kind === "settings", () => void cal.refresh(true));
   const settingsPanes = useSettingsPanes(settingsOpen, { onDataDirChanged: () => undefined, onDisplayNameChanged: () => loadDisplayName() });
+  // The calendar screen's month (spec 2026-11-29): its events are read only while that screen is open.
+  const [calMonth, setCalMonth] = useState(() => monthOf(today));
+  const calRange = monthRange(calMonth, settingsPanes.datetime.weekStart);
+  const monthCal = useCalendarEventsBetween(calRange.from, calRange.to, screen.kind === "calendar");
   // 引っ張って更新: 同期してから、見えている一覧を読み直す。同期先が無いときは同期は何もせず、読み直しだけ。
   const pullRefresh = async () => {
     await sync.syncNow(true);
@@ -243,7 +249,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const [undo, setUndo] = useState<{ u: MobileUndo; id: number } | null>(null);
   const undoId = useRef(0);
   const offer = (u: MobileUndo) => setUndo((cur) => ({ u: pushUndo(cur?.u ?? null, u), id: ++undoId.current }));
-  const onScreen = (project: string) => (listProject || !!detail) && project === current;
+  // The calendar screen shows `view.tasks` too, so a change to its project must go through useProject (cross views do not refresh it).
+  const viewShown = listProject || screen.kind === "calendar" || !!detail;
+  const onScreen = (project: string) => viewShown && project === current;
   const runUndo = async (u: MobileUndo) => {
     setUndo(null);
     try {
@@ -372,7 +380,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const reminders = useReminders({
     onError: showError,
     onInfo: (text) => setFlash({ text, tone: "info" }),
-    complete: (project, no) => ((listProject || detail) && project === current ? p.completeTask(no, true) : cross.setDone(project, no, true)),
+    complete: (project, no) => (viewShown && project === current ? p.completeTask(no, true) : cross.setDone(project, no, true)),
     openTask: (project, no) => openTaskAt(project, no),
   });
   const wired = useRef({ openTaskAt, refreshAll, fetchPending: reminders.fetchPending, removeTask: reminders.removeTask });
@@ -418,7 +426,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const drawerActive: DrawerTarget | undefined =
     screen.kind === "project"
       ? { kind: "project", name: screen.name }
-      : screen.kind === "docs" || screen.kind === "doc"
+      : screen.kind === "docs" || screen.kind === "doc" || screen.kind === "calendar"
         ? { kind: "project", name: screen.project }
         : screen.kind === "label"
           ? { kind: "labels" }
@@ -685,6 +693,16 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
               }}
             />
             <SheetRow
+              icon={<CalendarRange size={18} />}
+              label="カレンダー"
+              onClick={() => {
+                const name = sectionSheet.name;
+                setSectionSheet(null);
+                setCalMonth(monthOf(today));
+                push({ kind: "calendar", project: navCurrent, section: name });
+              }}
+            />
+            <SheetRow
               icon={<Plus size={18} />}
               label="タスクを追加"
               onClick={() => {
@@ -723,6 +741,11 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
             onDocs={() => {
               setProjectSheet(null);
               push({ kind: "docs", project: navCurrent, section: null });
+            }}
+            onCalendarView={() => {
+              setProjectSheet(null);
+              setCalMonth(monthOf(today));
+              push({ kind: "calendar", project: navCurrent, section: null });
             }}
             onRename={navCurrent === app.inbox ? undefined : () => setProjectSheet("rename")}
             onDelete={navCurrent === app.inbox ? undefined : () => void deleteProject()}
@@ -986,6 +1009,29 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         project={screen.project}
         section={screen.section}
         onOpen={(id) => push({ kind: "doc", project: screen.project, id })}
+      />
+    );
+  }
+  if (screen.kind === "calendar") {
+    return (
+      <MobileCalendar
+        key={`${screen.project}\u0000${screen.section ?? ""}`}
+        fill
+        banner={banner}
+        overlay={layers}
+        onBack={back}
+        today={today}
+        onTabChange={goTab}
+        project={screen.project}
+        section={screen.section}
+        tasks={view?.tasks ?? []}
+        events={projectEvents(monthCal.events, screen.project)}
+        eventsNote={calendarProblems(monthCal.events).find((x) => x.project === screen.project)?.text}
+        month={calMonth}
+        onMonth={setCalMonth}
+        weekStart={settingsPanes.datetime.weekStart}
+        onOpenTask={(no) => setDetail({ project: screen.project, no })}
+        onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && offerDone(t))}
       />
     );
   }

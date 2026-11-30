@@ -17,6 +17,7 @@
     "capture:docs": "node scripts/capture-docs-screens.mjs"
   },
   "dependencies": {
+    "@fullcalendar/react": "7.1.5",
     "@milkdown/crepe": "7.23.0",
     "@milkdown/kit": "7.23.0",
     "@tailwindcss/vite": "^4.3.3",
@@ -27,7 +28,8 @@
     "motion": "^14.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.3",
+    "temporal-polyfill": "1.0.8"
   },
   "devDependencies": {
     "@storybook/addon-docs": "^10.6.2",
