@@ -34,7 +34,7 @@ const textButton = { padding: "4px 10px", border: "1px solid var(--color-border)
 /** The project's calendar tab on desktop (spec 2026-11-29): toolbar, month grid, and the chosen day's list below it. */
 export function CalendarPane(p: CalendarPaneProps) {
   const { tasks, section, today } = p;
-  const [selected, setSelected] = useState<string>(p.initialSelected ?? today); // a day, or "undated"
+  const [selected, setSelected] = useState<string>(p.initialSelected ?? selectionForMonth(p.month, today)); // a day, or "undated"
   const [showEvents, setShowEvents] = useState(true);
   // Moving to another month selects today when it is in that month, else the 1st, so the panel never shows a day off the grid.
   const goMonth = (m: string) => {
