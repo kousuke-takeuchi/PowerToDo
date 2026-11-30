@@ -80,3 +80,11 @@ test("the calendar screen belongs to its project: rename follows it, removal pop
   assert.deepEqual(screenOf(reduceNav(s, { type: "renamed", from: "仕事", to: "業務" })), { kind: "calendar", project: "業務", section: "設計" });
   assert.deepEqual(reduceNav(s, { type: "removed", project: "仕事" }).browse, []);
 });
+
+test("the gantt screen belongs to its project: rename follows it, removal pops it, projectOf reads it", () => {
+  const s = go({ type: "push", screen: { kind: "project", name: "仕事" } }, { type: "push", screen: { kind: "gantt", project: "仕事", section: "設計" } });
+  assert.deepEqual(screenOf(s), { kind: "gantt", project: "仕事", section: "設計" });
+  assert.equal(projectOf(s, "受信トレイ"), "仕事");
+  assert.deepEqual(screenOf(reduceNav(s, { type: "renamed", from: "仕事", to: "業務" })), { kind: "gantt", project: "業務", section: "設計" });
+  assert.deepEqual(reduceNav(s, { type: "removed", project: "仕事" }).browse, []);
+});

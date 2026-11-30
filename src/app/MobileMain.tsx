@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
-import { CalendarRange, FileText, Pencil, Plus } from "lucide-react";
+import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
@@ -34,7 +34,9 @@ import { dateLabel } from "../mock/data";
 import { useNowTime, useToday } from "./hooks";
 import { useCalendarEvents, useCalendarEventsBetween } from "./useCalendarEvents";
 import { monthOf, monthRange, projectEvents } from "./calendarTab";
+import { eventRange } from "./ganttTab";
 import { MobileCalendar } from "../views/mobile/MobileCalendar";
+import { MobileGantt } from "../views/mobile/MobileGantt";
 import { useCalendarAccounts } from "./useCalendarAccounts";
 import { calendarProblems, eventDays, eventsOn, type ShownEvent } from "./calendarEvents";
 import { OpenCalendarEventContext } from "./CalendarEventContext";
@@ -184,6 +186,15 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const [calMonth, setCalMonth] = useState(() => monthOf(today));
   const calRange = monthRange(calMonth, settingsPanes.datetime.weekStart);
   const monthCal = useCalendarEventsBetween(calRange.from, calRange.to, screen.kind === "calendar");
+  // The gantt screen (spec 2026-11-30) reports the range it draws; its events are fetched for that range (plus a margin).
+  const [ganttRangeState, setGanttRangeState] = useState<{ from: string; to: string } | null>(null);
+  const ganttEv = eventRange(ganttRangeState ?? { from: today, to: today }, today);
+  const ganttProject = screen.kind === "gantt" ? screen.project : null;
+  useEffect(() => {
+    setGanttRangeState(null); // leaving the screen, or another project, starts from the screen's own range
+  }, [ganttProject]);
+  const ganttCal = useCalendarEventsBetween(ganttEv.from, ganttEv.to, screen.kind === "gantt" && ganttRangeState !== null);
+  const ganttEvents = useMemo(() => projectEvents(ganttCal.events, ganttProject ?? ""), [ganttCal.events, ganttProject]);
   // 引っ張って更新: 同期してから、見えている一覧を読み直す。同期先が無いときは同期は何もせず、読み直しだけ。
   const pullRefresh = async () => {
     await sync.syncNow(true);
@@ -252,7 +263,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const undoId = useRef(0);
   const offer = (u: MobileUndo) => setUndo((cur) => ({ u: pushUndo(cur?.u ?? null, u), id: ++undoId.current }));
   // The calendar screen shows `view.tasks` too, so a change to its project must go through useProject (cross views do not refresh it).
-  const viewShown = listProject || screen.kind === "calendar" || !!detail;
+  const viewShown = listProject || screen.kind === "calendar" || screen.kind === "gantt" || !!detail;
   const onScreen = (project: string) => viewShown && project === current;
   const runUndo = async (u: MobileUndo) => {
     setUndo(null);
@@ -428,7 +439,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const drawerActive: DrawerTarget | undefined =
     screen.kind === "project"
       ? { kind: "project", name: screen.name }
-      : screen.kind === "docs" || screen.kind === "doc" || screen.kind === "calendar"
+      : screen.kind === "docs" || screen.kind === "doc" || screen.kind === "calendar" || screen.kind === "gantt"
         ? { kind: "project", name: screen.project }
         : screen.kind === "label"
           ? { kind: "labels" }
@@ -705,6 +716,15 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
               }}
             />
             <SheetRow
+              icon={<ChartGantt size={18} />}
+              label="ガント"
+              onClick={() => {
+                const name = sectionSheet.name;
+                setSectionSheet(null);
+                push({ kind: "gantt", project: navCurrent, section: name });
+              }}
+            />
+            <SheetRow
               icon={<Plus size={18} />}
               label="タスクを追加"
               onClick={() => {
@@ -748,6 +768,10 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
               setProjectSheet(null);
               setCalMonth(monthOf(today));
               push({ kind: "calendar", project: navCurrent, section: null });
+            }}
+            onGantt={() => {
+              setProjectSheet(null);
+              push({ kind: "gantt", project: navCurrent, section: null });
             }}
             onRename={navCurrent === app.inbox ? undefined : () => setProjectSheet("rename")}
             onDelete={navCurrent === app.inbox ? undefined : () => void deleteProject()}
@@ -1045,6 +1069,28 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         weekStart={settingsPanes.datetime.weekStart}
         onOpenTask={(no) => setDetail({ project: screen.project, no })}
         onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && offerDone(t))}
+      />
+    );
+  }
+  if (screen.kind === "gantt") {
+    return (
+      <MobileGantt
+        key={`${screen.project}\u0000${screen.section ?? ""}`}
+        fill
+        banner={banner}
+        overlay={layers}
+        onBack={back}
+        today={today}
+        onTabChange={goTab}
+        project={screen.project}
+        section={screen.section}
+        tasks={view?.tasks ?? []}
+        sections={view?.sections ?? []}
+        events={ganttEvents}
+        eventsNote={calendarProblems(ganttCal.events).find((x) => x.project === screen.project)?.text}
+        onOpenTask={(no) => setDetail({ project: screen.project, no })}
+        onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && offerDone(t))}
+        onRange={setGanttRangeState}
       />
     );
   }

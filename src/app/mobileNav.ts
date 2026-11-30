@@ -10,6 +10,8 @@ export type BrowseScreen =
   | { kind: "docs"; project: string; section: string | null }
   /** A project's calendar (spec 2026-11-29), all of its tasks or one section's. */
   | { kind: "calendar"; project: string; section: string | null }
+  /** A project's gantt (spec 2026-11-30), all of its tasks or one section's. */
+  | { kind: "gantt"; project: string; section: string | null }
   | { kind: "doc"; project: string; id: string };
 export type MobileNav = { tab: MobileTab; browse: BrowseScreen[] };
 export type NavAction =
@@ -41,7 +43,7 @@ export function reduceNav(s: MobileNav, a: NavAction): MobileNav {
         ...s,
         browse: s.browse.map((x) => {
           if (x.kind === "project" && x.name === a.from) return { kind: "project", name: a.to };
-          if ((x.kind === "docs" || x.kind === "doc" || x.kind === "calendar") && x.project === a.from) return { ...x, project: a.to };
+          if ((x.kind === "docs" || x.kind === "doc" || x.kind === "calendar" || x.kind === "gantt") && x.project === a.from) return { ...x, project: a.to };
           return x;
         }),
       };
@@ -55,7 +57,7 @@ export function reduceNav(s: MobileNav, a: NavAction): MobileNav {
 /** The project a 閲覧 screen belongs to, if any. */
 function projectOfScreen(x: BrowseScreen): string | undefined {
   if (x.kind === "project") return x.name;
-  if (x.kind === "docs" || x.kind === "doc" || x.kind === "calendar") return x.project;
+  if (x.kind === "docs" || x.kind === "doc" || x.kind === "calendar" || x.kind === "gantt") return x.project;
   return undefined;
 }
 
@@ -83,6 +85,6 @@ export function crossNavOf(s: MobileNav): { kind: "inbox" | "today" | "upcoming"
 /** The project the list shows and quick add adds to: the open project (or the one whose documents are open), else the inbox. */
 export function projectOf(s: MobileNav, inbox: string): string {
   const sc = screenOf(s);
-  if (sc.kind === "docs" || sc.kind === "doc" || sc.kind === "calendar") return sc.project;
+  if (sc.kind === "docs" || sc.kind === "doc" || sc.kind === "calendar" || sc.kind === "gantt") return sc.project;
   return sc.kind === "project" ? sc.name : inbox;
 }
