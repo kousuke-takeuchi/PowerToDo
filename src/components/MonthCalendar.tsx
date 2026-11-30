@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import FullCalendar, { type CalendarRef } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
@@ -40,7 +40,7 @@ export function MonthCalendar(p: MonthCalendarProps) {
     ref.current?.getApi().gotoDate(`${p.month}-01`);
   }, [p.month]);
   const mobile = p.variant === "mobile";
-  const byId = new Map(p.items.map((x) => [x.id, x]));
+  const byId = useMemo(() => new Map(p.items.map((x) => [x.id, x])), [p.items]);
   return (
     <div className={`ptd-month ${mobile ? "ptd-month-mobile" : ""}`}>
       <FullCalendar
@@ -103,8 +103,13 @@ export function MonthCalendar(p: MonthCalendarProps) {
           );
         }}
         dateClick={(info) => p.onSelectDay(ymd(info.date))}
+        moreLinkText={(n) => `+${n} 件`}
         moreLinkClick={(info) => {
           p.onSelectDay(ymd(info.date));
+          // No popover (an undefined return opens it). An unknown action name makes FullCalendar jump to that date,
+          // which can leave the month on a trailing-week day, so put the grid back on the month it was given.
+          setTimeout(() => ref.current?.getApi().gotoDate(`${p.month}-01`), 0);
+          return "none";
         }}
         eventClick={(info) => {
           const x = byId.get(info.event.id);
