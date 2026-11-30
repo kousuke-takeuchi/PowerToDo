@@ -500,7 +500,10 @@ function DetailScreen({
   layout,
   initialCommentEdit,
   asSubtask,
+  patch,
 }: {
+  /** Fields to override on the main task (invented dates for the start-date stories). */
+  patch?: Partial<typeof detailTask>;
   /** Shows the first subtask's dialog, with its parent in the header. */
   asSubtask?: boolean;
   initialPopover?: TaskDialogProps["initialPopover"];
@@ -511,7 +514,7 @@ function DetailScreen({
   // 行をクリックするとその行のダイアログを開く (pen の詳細は 1 番の行のものだけなので、他の行は mock のまま)。
   const firstSub = tasks.find((t) => t.parentNo !== undefined);
   const [openNo, setOpenNo] = useState<number | null>(asSubtask && firstSub ? firstSub.no : detailTask.no);
-  const shown = openNo === null ? undefined : openNo === detailTask.no ? detailTask : tasks.find((t) => t.no === openNo);
+  const shown = openNo === null ? undefined : openNo === detailTask.no ? { ...detailTask, ...patch } : tasks.find((t) => t.no === openNo);
   const order = shopping.filter((t) => t.parentNo === undefined).map((t) => t.no);
   const i = shown ? order.indexOf(shown.no) : -1;
   return (
@@ -753,6 +756,16 @@ export const D06b: Story = {
 export const D07: Story = {
   name: "D-07 日付ピッカー",
   render: () => <DetailScreen initialPopover="date" />,
+};
+
+export const D07Start: Story = {
+  name: "D-07 開始日",
+  render: () => <DetailScreen initialPopover="start" patch={{ start: "2026-12-02" }} />,
+};
+
+export const D07StartLate: Story = {
+  name: "D-07 開始日が期限より後",
+  render: () => <DetailScreen patch={{ start: "2026-12-10", due: "2026-12-05" }} />,
 };
 
 export const D07b: Story = {

@@ -25,6 +25,8 @@ export type DateSheetProps = {
   onClose: () => void;
   /** 日付だけ選ばせる (期限切れの再スケジュール): 「日付なし」「時間」「繰り返し」を出さない。 */
   dateOnly?: boolean;
+  /** No 時間 row (the start date has no time). */
+  noTime?: boolean;
   /** No 繰り返し row (the swipe's date sheet changes the date only). */
   noRepeat?: boolean;
   /** Stories: open on a page. */
@@ -40,7 +42,7 @@ const MONTHS = 6;
  * the weekday header over one list of months, and the rows 「時間」 and 「繰り返し」 that open a page each. Nothing is applied until the
  * red check; the 「×」 drops the changes. A time is picked in 5-minute steps from the next round time.
  */
-export function DateSheet({ value, time, rrule, rruleLabel, today = TODAY, weekStart = "mon", onApply, onClose, dateOnly, noRepeat, initialPage = "root" }: DateSheetProps) {
+export function DateSheet({ value, time, rrule, rruleLabel, today = TODAY, weekStart = "mon", onApply, onClose, dateOnly, noRepeat, noTime, initialPage = "root" }: DateSheetProps) {
   const parse = useContext(DueParserContext);
   const [date, setDate] = useState<string | undefined>(value);
   const [at, setAt] = useState<string | undefined>(time);
@@ -51,7 +53,7 @@ export function DateSheet({ value, time, rrule, rruleLabel, today = TODAY, weekS
   const [bad, setBad] = useState(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    onApply({ date, time: date ? at : undefined, rrule: repeat });
+    onApply({ date, time: date && !noTime ? at : undefined, rrule: repeat });
     onClose();
   };
   const pickDate = (d: string | undefined) => {
@@ -196,9 +198,9 @@ export function DateSheet({ value, time, rrule, rruleLabel, today = TODAY, weekS
           ))}
         </div>
       </SheetCard>
-      {!dateOnly && (
+      {!dateOnly && !(noTime && noRepeat) && (
         <SheetCard label="時間と繰り返し">
-          <SheetRow icon={<Clock3 size={18} />} label="時間" value={at ? `${Number(at.slice(0, 2))}:${at.slice(3, 5)}` : "なし"} chevron onClick={() => setPage("time")} />
+          {!noTime && <SheetRow icon={<Clock3 size={18} />} label="時間" value={at ? `${Number(at.slice(0, 2))}:${at.slice(3, 5)}` : "なし"} chevron onClick={() => setPage("time")} />}
           {!noRepeat && <SheetRow icon={<Repeat size={18} />} label="繰り返し" value={repeatText} chevron onClick={() => setPage("repeat")} />}
         </SheetCard>
       )}

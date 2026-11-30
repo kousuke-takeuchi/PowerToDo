@@ -128,3 +128,24 @@ test("selectionForMonth picks today in its month, else the 1st", () => {
   assert.equal(selectionForMonth("2027-01", "2026-12-03"), "2027-01-01");
   assert.equal(selectionForMonth("2026-12", "2027-12-03"), "2026-12-01");
 });
+
+test("resizing a one-day bar without a start turns it into a span, never shorter than one day", () => {
+  const t = task(1, { due: "2026-12-03" });
+  assert.deepEqual(resizeTask(t, "end", "2026-12-06"), { start: "2026-12-03", due: "2026-12-06" });
+  assert.deepEqual(resizeTask(t, "end", "2026-12-02"), {});
+  assert.deepEqual(resizeTask(t, "start", "2026-12-01"), { start: "2026-12-01" });
+  assert.deepEqual(resizeTask(t, "start", "2026-12-05"), {});
+});
+
+test("resizing a start-only task and a broken row keeps the ends from crossing", () => {
+  const s = task(1, { start: "2026-12-04" });
+  assert.deepEqual(resizeTask(s, "end", "2026-12-08"), { due: "2026-12-08" });
+  assert.deepEqual(resizeTask(s, "end", "2026-12-01"), { due: "2026-12-04" });
+  assert.deepEqual(resizeTask(s, "start", "2026-12-02"), { start: "2026-12-02" });
+  const b = task(2, { start: "2026-12-10", due: "2026-12-05" });
+  // the gantt never sends these (a broken row is not resizable there); the calendar helper still never crosses the ends
+  assert.deepEqual(resizeTask(b, "end", "2026-12-07"), { due: "2026-12-10" });
+  assert.deepEqual(resizeTask(b, "end", "2026-12-20"), { due: "2026-12-20" });
+  assert.deepEqual(resizeTask(b, "start", "2026-12-01"), { start: "2026-12-01" });
+  assert.deepEqual(resizeTask(b, "start", "2026-12-07"), { start: "2026-12-05" });
+});

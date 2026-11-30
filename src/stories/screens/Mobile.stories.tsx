@@ -392,6 +392,33 @@ export const M03PopupChips: Story = {
   ),
 };
 
+export const M03StartSheet: Story = {
+  name: "M-03 開始日のシートを開いた",
+  render: () => (
+    <MobileTaskDetail
+      task={{ ...tasks[0], start: "2026-12-02" }}
+      subtasks={byNo(4, 5, 7)}
+      project={projects.find((p) => p.name === "買い物")!}
+      section="今週"
+      onChange={() => undefined}
+      initialSheet="start"
+    />
+  ),
+};
+
+export const M03StartLate: Story = {
+  name: "M-03 開始日が期限より後",
+  render: () => (
+    <MobileTaskDetail
+      task={{ ...tasks[0], start: "2026-12-10", due: "2026-12-05" }}
+      subtasks={byNo(4, 5, 7)}
+      project={projects.find((p) => p.name === "買い物")!}
+      section="今週"
+      onChange={() => undefined}
+    />
+  ),
+};
+
 export const M03DateSheet: Story = {
   name: "M-03 日付のシートを開いた",
   render: () => (

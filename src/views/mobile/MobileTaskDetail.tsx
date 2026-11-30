@@ -1,6 +1,6 @@
 import type React from "react";
 import { useRef, useState } from "react";
-import { AlignLeft, Bell, Calendar, ChevronDown, ChevronRight, Copy, Ellipsis, Flag, Hash, Inbox, MessageSquare, Paperclip, Plus, Send, Tag, Trash2 } from "lucide-react";
+import { AlignLeft, Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, Copy, Ellipsis, Flag, Hash, Inbox, MessageSquare, Paperclip, Plus, Send, Tag, Trash2 } from "lucide-react";
 import { AddTaskRow } from "../../components/AddTaskRow";
 import { TextField } from "../../components/TextField";
 import { Button } from "../../components/Button";
@@ -89,12 +89,13 @@ export type MobileTaskDetailProps = {
   sections?: Section[];
 };
 
-type DetailSheet = "comments" | "title" | "note" | "move" | "date" | "priority" | "label" | "reminder" | "recurrence" | "subtask" | "delete" | "menu" | null;
+type DetailSheet = "comments" | "title" | "note" | "move" | "start" | "date" | "priority" | "label" | "reminder" | "recurrence" | "subtask" | "delete" | "menu" | null;
 const sheetName: Record<NonNullable<DetailSheet>, string> = {
   comments: "コメント",
   title: "名前",
   note: "メモ",
   move: "プロジェクト",
+  start: "開始日",
   date: "期限",
   priority: "優先度",
   label: "ラベル",
@@ -169,6 +170,11 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
   const dueColor = due?.tone === "success" ? "var(--color-success)" : due?.tone === "danger" ? "var(--color-danger)" : "var(--color-text-secondary)";
   const dueText = due ? `${due.label}${task.dueTime ? ` ${task.dueTime}` : ""}` : "なし";
 
+  const startInfo = dateLabel(task.start, today);
+  const startLate = !!task.start && !!task.due && task.start > task.due;
+  const startText = (startInfo?.label ?? "なし") + (startLate ? " · 期限より後です" : "");
+  const startColor = startLate ? "var(--color-danger)" : task.start ? undefined : "var(--color-text-muted)";
+
   return (
     <MobileShell
       banner={banner}
@@ -179,8 +185,8 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
           {overlay}
           <BottomSheet
             fill={fill}
-            size={sheet === "comments" || sheet === "move" || sheet === "date" ? "large" : "auto"}
-            confirmForm={sheet === "title" || sheet === "note" || sheet === "subtask" ? TEXT_SHEET_FORM : sheet === "date" ? DATE_SHEET_FORM : undefined}
+            size={sheet === "comments" || sheet === "move" || sheet === "start" || sheet === "date" ? "large" : "auto"}
+            confirmForm={sheet === "title" || sheet === "note" || sheet === "subtask" ? TEXT_SHEET_FORM : sheet === "start" || sheet === "date" ? DATE_SHEET_FORM : undefined}
             open={sheet !== null}
             title={sheet ? sheetName[sheet] : undefined} onClose={closeSheet}
           >
@@ -236,6 +242,9 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
                 }}
                 onClose={closeSheet}
               />
+            )}
+            {sheet === "start" && (
+              <DateSheet value={task.start} today={today} noRepeat noTime onApply={(v) => onChange?.({ start: v.date ?? null })} onClose={closeSheet} />
             )}
             {sheet === "date" && (
               <DateSheet
@@ -341,6 +350,7 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
           {onMove && (
             <Field onClick={() => setSheet("move")} label="プロジェクトを変更" icon={project.inbox ? Inbox : Hash} iconColor={project.inbox ? undefined : project.color} text={(project.inbox ? "受信トレイ" : project.name) + (section ? ` / ${section}` : "")} />
           )}
+          <Field onClick={open("start")} label="開始日を変更" icon={CalendarRange} text={startText} textColor={startColor} />
           <Field onClick={open("date")} label="期限を変更" icon={Calendar} iconColor={dueColor} text={dueText + (task.rrule ? ` · ${task.rruleLabel ?? recurrenceLabel(task.rrule)}` : "")} textColor={due ? dueColor : "var(--color-text-muted)"} />
           {task.priority !== 4 && <Field onClick={open("priority")} label="優先度を変更" icon={Flag} iconColor={`var(--color-priority-${task.priority})`} text={`優先度 ${task.priority}`} />}
           {task.labels.length > 0 && <Field onClick={open("label")} label="ラベルを変更" icon={Tag} text={task.labels.map((l) => `@${l}`).join(" ")} />}
