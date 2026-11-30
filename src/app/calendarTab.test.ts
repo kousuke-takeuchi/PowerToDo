@@ -128,3 +128,11 @@ test("selectionForMonth picks today in its month, else the 1st", () => {
   assert.equal(selectionForMonth("2027-01", "2026-12-03"), "2027-01-01");
   assert.equal(selectionForMonth("2026-12", "2027-12-03"), "2026-12-01");
 });
+
+test("resizing a one-day bar without a start turns it into a span, never shorter than one day", () => {
+  const t = task(1, { due: "2026-12-03" });
+  assert.deepEqual(resizeTask(t, "end", "2026-12-06"), { start: "2026-12-03", due: "2026-12-06" });
+  assert.deepEqual(resizeTask(t, "end", "2026-12-02"), {});
+  assert.deepEqual(resizeTask(t, "start", "2026-12-01"), { start: "2026-12-01" });
+  assert.deepEqual(resizeTask(t, "start", "2026-12-05"), {});
+});

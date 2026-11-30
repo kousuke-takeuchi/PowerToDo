@@ -129,8 +129,15 @@ export function moveTask(task: Task, delta: number): TaskPatch {
   return patch;
 }
 
-/** A bar's end dragged to `date` (the new last day, or the new first day), kept on its side of the other end. */
+/**
+ * A bar's end dragged to `date` (the new last day, or the new first day), kept on its side of the other end.
+ * A one-day bar without a start (due only) becomes a span: its old day becomes the other end (spec 2026-11-30 §5).
+ */
 export function resizeTask(task: Task, edge: "start" | "end", date: string): TaskPatch {
+  if (!task.start && task.due) {
+    if (edge === "end") return date > task.due ? { start: task.due, due: date } : {};
+    return date < task.due ? { start: date } : {};
+  }
   if (edge === "end") return { due: task.start && date < task.start ? task.start : date };
   return { start: task.due && date > task.due ? task.due : date };
 }
