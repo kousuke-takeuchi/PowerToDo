@@ -1,7 +1,7 @@
 import type React from "react";
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { addMonths, calendarItems, dayItems, monthOf, monthTitle, undatedTasks, type WeekStart } from "../../app/calendarTab";
+import { addMonths, calendarItems, dayItems, monthOf, monthTitle, selectionForMonth, undatedTasks, type WeekStart } from "../../app/calendarTab";
 import type { ShownEvent } from "../../app/calendarEvents";
 import type { MobileTab } from "../../app/mobileNav";
 import { CalendarEventRow } from "../../components/CalendarEventRow";
@@ -45,7 +45,7 @@ export function MobileCalendar(p: MobileCalendarProps) {
   // Moving to another month selects today when it is in that month, else the 1st, so the list never shows a day off the grid.
   const goMonth = (m: string) => {
     p.onMonth(m);
-    setSelected(m === monthOf(today) ? today : `${m}-01`);
+    setSelected(selectionForMonth(m, today));
   };
   const items = useMemo(() => calendarItems(tasks, p.events, { section, showEvents }), [tasks, p.events, section, showEvents]);
   const undated = useMemo(() => undatedTasks(tasks, section), [tasks, section]);

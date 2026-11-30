@@ -249,7 +249,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const [undo, setUndo] = useState<{ u: MobileUndo; id: number } | null>(null);
   const undoId = useRef(0);
   const offer = (u: MobileUndo) => setUndo((cur) => ({ u: pushUndo(cur?.u ?? null, u), id: ++undoId.current }));
-  const onScreen = (project: string) => (listProject || !!detail) && project === current;
+  // The calendar screen shows `view.tasks` too, so a change to its project must go through useProject (cross views do not refresh it).
+  const viewShown = listProject || screen.kind === "calendar" || !!detail;
+  const onScreen = (project: string) => viewShown && project === current;
   const runUndo = async (u: MobileUndo) => {
     setUndo(null);
     try {
@@ -378,7 +380,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const reminders = useReminders({
     onError: showError,
     onInfo: (text) => setFlash({ text, tone: "info" }),
-    complete: (project, no) => ((listProject || detail) && project === current ? p.completeTask(no, true) : cross.setDone(project, no, true)),
+    complete: (project, no) => (viewShown && project === current ? p.completeTask(no, true) : cross.setDone(project, no, true)),
     openTask: (project, no) => openTaskAt(project, no),
   });
   const wired = useRef({ openTaskAt, refreshAll, fetchPending: reminders.fetchPending, removeTask: reminders.removeTask });

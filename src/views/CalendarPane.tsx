@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { OpenCalendarEventContext } from "../app/CalendarEventContext";
-import { addMonths, calendarItems, dayItems, monthOf, monthTitle, moveTask, resizeTask, undatedTasks, type WeekStart } from "../app/calendarTab";
+import { addMonths, calendarItems, dayItems, monthOf, monthTitle, selectionForMonth, moveTask, resizeTask, undatedTasks, type WeekStart } from "../app/calendarTab";
 import type { ShownEvent } from "../app/calendarEvents";
 import { CalendarEventRow } from "../components/CalendarEventRow";
 import { eventDayTitle } from "../components/CalendarEventsBlock";
@@ -39,7 +39,7 @@ export function CalendarPane(p: CalendarPaneProps) {
   // Moving to another month selects today when it is in that month, else the 1st, so the panel never shows a day off the grid.
   const goMonth = (m: string) => {
     p.onMonth(m);
-    setSelected(m === monthOf(today) ? today : `${m}-01`);
+    setSelected(selectionForMonth(m, today));
   };
   const openEvent = useContext(OpenCalendarEventContext);
   const items = useMemo(() => calendarItems(tasks, p.events, { section, showEvents }), [tasks, p.events, section, showEvents]);

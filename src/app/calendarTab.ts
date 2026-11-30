@@ -37,6 +37,9 @@ export function dayDiff(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 export const monthOf = (ymd: string): string => ymd.slice(0, 7);
+
+/** The day to select after moving to `month`: today when it is in that month, else the 1st (so the list never shows a day off the grid). */
+export const selectionForMonth = (month: string, today: string): string => (monthOf(today) === month ? today : `${month}-01`);
 export function addMonths(month: string, n: number): string {
   const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1 + n, 1));
   return d.toISOString().slice(0, 7);

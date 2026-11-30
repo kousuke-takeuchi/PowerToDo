@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addMonths, calendarItems, dayDiff, dayItems, monthOf, monthRange, monthTitle, moveTask, plusDays, projectEvents, resizeTask, undatedTasks,
+  addMonths, calendarItems, dayDiff, dayItems, monthOf, monthRange, monthTitle, moveTask, plusDays, projectEvents, resizeTask, selectionForMonth, undatedTasks,
 } from "./calendarTab.ts";
 import type { ProjectEvents, Task } from "../types/model.ts";
 import type { ShownEvent } from "./calendarEvents.ts";
@@ -121,4 +121,10 @@ test("resizing a bar changes one end and never crosses the other", () => {
   assert.deepEqual(resizeTask(t, "start", "2026-11-28"), { start: "2026-11-28" });
   assert.deepEqual(resizeTask(t, "end", "2026-11-20"), { due: "2026-12-01" });
   assert.deepEqual(resizeTask(t, "start", "2026-12-09"), { start: "2026-12-03" });
+});
+
+test("selectionForMonth picks today in its month, else the 1st", () => {
+  assert.equal(selectionForMonth("2026-12", "2026-12-03"), "2026-12-03");
+  assert.equal(selectionForMonth("2027-01", "2026-12-03"), "2027-01-01");
+  assert.equal(selectionForMonth("2026-12", "2027-12-03"), "2026-12-01");
 });
