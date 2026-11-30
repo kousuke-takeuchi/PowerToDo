@@ -2,7 +2,7 @@ import type React from "react";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AddTaskRow } from "../components/AddTaskRow";
-import { FileText } from "lucide-react";
+import { CalendarDays, FileText } from "lucide-react";
 import { Segmented } from "../components/Segmented";
 import { SectionHeader } from "../components/SectionHeader";
 import { TaskRow, type TaskRowProps } from "../components/TaskRow";
@@ -92,10 +92,12 @@ export type ProjectViewProps = {
   /** 渡すとヘッダー右に「…」のメニューが出る (spec 2026-11-18 §4)。渡さなければボタンも出ない。 */
   projectMenu?: ProjectMenuProps;
   /** Project documents (spec 2026-11-28): the リスト / ドキュメント switch under the title. Without `onMode` there is no switch. */
-  mode?: "list" | "docs";
-  onMode?: (m: "list" | "docs") => void;
+  mode?: "list" | "docs" | "calendar";
+  onMode?: (m: "list" | "docs" | "calendar") => void;
   /** Shows the section's documents (the file icon at the right of a section header). */
   onOpenSectionDocs?: (section: string) => void;
+  /** Shows the section's calendar (the calendar icon next to the documents icon of a section header). */
+  onOpenSectionCalendar?: (section: string) => void;
   /** The project's Google Calendar events (spec 2026-11-27), by day above the tasks; display only. */
   calendarEvents?: ShownEvent[];
   /** Why the calendar shows nothing new (no login on this device, a failed fetch). */
@@ -264,6 +266,7 @@ export function ProjectView({
   mode = "list",
   onMode,
   onOpenSectionDocs,
+  onOpenSectionCalendar,
   calendarEvents,
   calendarNote,
   onAddSectionApi,
@@ -897,7 +900,9 @@ export function ProjectView({
                 collapsed={isCollapsed}
                 onToggle={() => setCollapsed((c) => toggleSet(c, s.name))}
                 trailing={
-                  onOpenSectionDocs ? (
+                  onOpenSectionDocs || onOpenSectionCalendar ? (
+                    <>
+                      {onOpenSectionDocs && (
                     <button
                       type="button"
                       aria-label="ドキュメント"
@@ -908,6 +913,20 @@ export function ProjectView({
                     >
                       <FileText size={16} />
                     </button>
+                      )}
+                      {onOpenSectionCalendar && (
+                    <button
+                      type="button"
+                      aria-label="カレンダー"
+                      title="このセクションのカレンダー"
+                      onClick={() => onOpenSectionCalendar(s.name)}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--color-bg-hover)]"
+                      style={{ width: 24, height: 24, display: "grid", placeItems: "center", padding: 0, border: 0, borderRadius: 6, background: "none", color: "var(--color-text-secondary)", cursor: "pointer", flex: "0 0 auto" }}
+                    >
+                      <CalendarDays size={16} />
+                    </button>
+                      )}
+                    </>
                   ) : undefined
                 }
                 onStartEdit={onRenameSection ? () => setEditingSection(s.name) : undefined}
@@ -982,11 +1001,12 @@ export function ProjectView({
           <h1 style={titleStyle}>{project}</h1>
           <Subtitle text={readOnly ? `アーカイブ済み · ${openCount} 件のタスク` : `${openCount} 件のタスク`} />
           {onMode && (
-            <div style={{ width: 220, marginTop: 4 }}>
+            <div style={{ width: 300, marginTop: 4 }}>
               <Segmented
                 options={[
                   { value: "list", label: "リスト" },
                   { value: "docs", label: "ドキュメント" },
+                  { value: "calendar", label: "カレンダー" },
                 ]}
                 value={mode}
                 onChange={onMode}
