@@ -1,0 +1,56 @@
+/* SVAR Gantt (Willow) mapped to the app's tokens: light and dark follow the tokens, so WillowDark is not used. */
+.ptd-gantt { height: 100%; width: 100%; position: relative; font-family: var(--font-body); }
+.ptd-gantt .wx-willow-theme {
+  height: 100%;
+  --wx-font-family: var(--font-body);
+  --wx-font-size: 13px;
+  --wx-font-size-sm: 12px;
+  --wx-background: var(--color-bg);
+  --wx-background-alt: var(--color-bg-hover);
+  --wx-background-hover: var(--color-bg-hover);
+  --wx-color-font: var(--color-text-primary);
+  --wx-color-font-alt: var(--color-text-secondary);
+  --wx-color-font-disabled: var(--color-text-secondary);
+  --wx-color-primary: var(--color-accent);
+  --wx-color-danger: var(--color-danger);
+  --wx-border-color: var(--color-border);
+  --wx-icon-color: var(--color-text-secondary);
+  --wx-gantt-border-color: var(--color-border);
+  --wx-gantt-border: 1px solid var(--color-border);
+  --wx-gantt-icon-color: var(--color-text-secondary);
+  --wx-gantt-select-color: var(--color-bg-hover);
+  --wx-gantt-task-font-color: var(--color-text-primary);
+  --wx-gantt-bar-border-radius: 4px;
+  --wx-grid-header-text-transform: none;
+  --wx-table-header-background: var(--color-bg);
+  --wx-timescale-font-color: var(--color-text-secondary);
+}
+
+/* Bars are drawn by the task template; SVAR's own fill, progress handle and link handles are hidden. */
+.ptd-gantt .wx-bar { background: transparent; border-color: transparent; box-shadow: none; }
+.ptd-gantt .wx-bar .wx-progress-wrapper,
+.ptd-gantt .wx-bar .wx-progress-marker,
+.ptd-gantt .wx-bar .wx-link { display: none; }
+.ptd-gantt .wx-bar.wx-summary { height: auto; }
+.ptd-bar { position: absolute; inset: 0; box-sizing: border-box; border-radius: 4px; overflow: hidden; display: flex; align-items: center; background: color-mix(in srgb, var(--ptd-bar) 30%, transparent); }
+.ptd-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ptd-bar); }
+.ptd-bar-text { position: relative; padding: 0 6px; font-size: 12px; line-height: 1; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ptd-bar-group { top: 50%; bottom: auto; height: 6px; margin-top: -3px; background: var(--color-text-secondary); opacity: 0.55; }
+.ptd-bar-done { opacity: 0.45; }
+
+/* Weekends and the today line. */
+.ptd-gantt .wx-cell.ptd-weekend { background: var(--color-bg-hover); }
+.ptd-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--color-danger); pointer-events: none; z-index: 3; }
+/* A row without dates has no bar: its (empty) SVAR bar is hidden. */
+.ptd-gantt .wx-bar:has(.ptd-nobar) { display: none; }
+
+/* iPhone: SVAR's one-panel compact mode (650px or less) is avoided by making the chart as wide as its range; this box
+   scrolls sideways and the name column is kept at the left edge with a transform (SVAR's panels clip, which rules out `position: sticky`). */
+.ptd-gantt-scroll { height: 100%; overflow-x: auto; overflow-y: hidden; }
+.ptd-gantt-wide { height: 100%; position: relative; }
+.ptd-gantt-mobile .wx-table-container { position: relative; z-index: 50; background: var(--color-bg); transform: translateX(var(--ptd-sx, 0px)); }
+
+/* Native scrollbars follow the app theme; a month label cut by a week boundary is clipped, not wrapped. */
+.ptd-gantt { color-scheme: light; }
+[data-theme="dark"] .ptd-gantt { color-scheme: dark; }
+.ptd-gantt .wx-scale .wx-cell { overflow: hidden; white-space: nowrap; }
