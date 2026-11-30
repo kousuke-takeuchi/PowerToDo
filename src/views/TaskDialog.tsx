@@ -2,7 +2,7 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useMotionTiming } from "../motion";
-import { Bell, Calendar, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Flag, Folder, Paperclip, Repeat, Tag, X } from "lucide-react";
+import { Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Flag, Folder, Paperclip, Repeat, Tag, X } from "lucide-react";
 import { AddTaskRow } from "../components/AddTaskRow";
 import { isImeKey } from "../app/keys";
 import { isTypingTarget } from "../app/shortcuts";
@@ -32,7 +32,7 @@ export type TaskDialogProps = {
   subtasks: Task[];
   project: Project;
   section?: string;
-  initialPopover?: "date" | "recurrence" | "reminder" | "priority" | "project" | "labels";
+  initialPopover?: "start" | "date" | "recurrence" | "reminder" | "priority" | "project" | "labels";
   onClose?: () => void;
   /** このタスクのコメント (古い順)。 */
   comments?: Comment[];
@@ -98,7 +98,7 @@ export type TaskDialogProps = {
 type Popover = NonNullable<TaskDialogProps["initialPopover"]>;
 
 // pen のポップオーバーは画面座標 (x 1040 = パネルの左端, y 300 / 420)。aside の border-left 1px の分だけ left: -1 で合わせる。パネルは画面上端から始まるので同じ値でよい。
-const POPOVER_TOP: Record<Popover, number> = { date: 300, recurrence: 300, reminder: 420, priority: 340, project: 60, labels: 180 };
+const POPOVER_TOP: Record<Popover, number> = { start: 260, date: 300, recurrence: 300, reminder: 420, priority: 340, project: 60, labels: 180 };
 
 const PRIORITIES: { value: 1 | 2 | 3 | 4; label: string }[] = [
   { value: 1, label: "P1 (高)" },
@@ -219,6 +219,7 @@ export function TaskDialog({
   const editable = onChange !== undefined;
   const [popover, setPopover] = useState<Popover | null>(initialPopover ?? null);
   const [done, setDone] = useState(task.progress === 100);
+  const [start, setStart] = useState(task.start);
   const [due, setDue] = useState(task.due);
   const [time, setTime] = useState(task.dueTime);
   const [rrule, setRrule] = useState(task.rrule);
@@ -232,6 +233,7 @@ export function TaskDialog({
   useEffect(() => setNoteDraft(task.note ?? ""), [task.note]);
   // 編集モードでは値は常に task (親の state) が正。ローカルの値は Storybook 用。
   const doneNow = onToggleDone ? task.progress === 100 : done;
+  const startNow = editable ? task.start : start;
   const dueNow = editable ? task.due : due;
   const timeNow = editable ? task.dueTime : time;
   const rruleNow = editable ? task.rrule : rrule;
@@ -298,6 +300,11 @@ export function TaskDialog({
   const dueText = dueInfo ? `${dueInfo.label}${timeNow ? ` ${timeNow}` : ""}` : "なし";
   const dueColor =
     dueInfo?.tone === "success" ? "var(--color-success)" : dueInfo?.tone === "danger" ? "var(--color-danger)" : "var(--color-text-secondary)";
+
+  const startInfo = dateLabel(startNow, today);
+  const startLate = !!startNow && !!dueNow && startNow > dueNow;
+  const startText = startNow ? `${startInfo?.label ?? startNow}${startLate ? " · 期限より後です" : ""}` : "なし";
+  const startColor = startLate ? "var(--color-danger)" : startNow ? "var(--color-text-primary)" : undefined;
 
   // k / j: 前 / 次のタスク (入力中と IME の変換中は効かない)。
   useEffect(() => {
@@ -572,6 +579,18 @@ export function TaskDialog({
             transition={t(0.15)}
             style={{ position: "absolute", right: 8, top: editable && anchorTop !== null ? anchorTop : POPOVER_TOP[popover], zIndex: 10, display: "flex", flexDirection: "column" }}
           >
+            {popover === "start" && (
+              <DatePicker
+                value={startNow}
+                today={today}
+                hideTimeRepeat
+                onChange={(v) => {
+                  if (onChange) onChange({ start: v.date ?? null });
+                  else setStart(v.date);
+                }}
+                onDone={() => setPopover(null)}
+              />
+            )}
             {popover === "date" && (
               <DatePicker
                 value={dueNow}
@@ -668,6 +687,7 @@ export function TaskDialog({
         onClick={projects && onMove ? (row) => toggle("project", row) : undefined}
         expanded={projects && onMove ? popover === "project" : undefined}
       />
+      <PropRow icon={<CalendarRange size={16} />} name="開始日" value={startText} valueColor={startColor} onClick={(row) => toggle("start", row)} expanded={popover === "start"} />
       <PropRow icon={<Calendar size={16} />} name="日付" value={dueText} valueColor={dueColor} onClick={(row) => toggle("date", row)} expanded={popover === "date"} />
       <PropRow
         icon={<Flag size={16} />}
