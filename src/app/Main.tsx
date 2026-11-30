@@ -21,6 +21,7 @@ import { useMotionTiming } from "../motion";
 import { AppShell } from "../views/AppShell";
 import { ProjectView } from "../views/ProjectView";
 import { CalendarPane } from "../views/CalendarPane";
+import { GanttPane } from "../views/GanttPane";
 import { DocsPane } from "../views/DocsPane";
 import { QuickAddDialog } from "../views/QuickAddDialog";
 import { SearchDialog } from "../views/SearchDialog";
@@ -45,6 +46,7 @@ import { UpcomingView } from "../views/UpcomingView";
 import { useNowTime, useShellWidth, useToday } from "./hooks";
 import { useCalendarEvents, useCalendarEventsBetween } from "./useCalendarEvents";
 import { monthOf, monthRange, projectEvents } from "./calendarTab";
+import { eventRange } from "./ganttTab";
 import { useCalendarAccounts } from "./useCalendarAccounts";
 import { calendarProblems, eventDays, eventsOn, type ShownEvent } from "./calendarEvents";
 import { Banners } from "./Banners";
@@ -254,9 +256,9 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   // Bottom-left notice (spec ④ §5, ② §6): completions in a row share one toast and 「元に戻す」 undoes each of them;
   // any other notice replaces it and carries its own action.
   const [notice, setNotice] = useState<Notice | null>(null);
-  // Project documents (spec 2026-11-28) and calendar (spec 2026-11-29): the pane under the header and its section.
+  // Project documents (spec 2026-11-28), calendar (spec 2026-11-29) and gantt (spec 2026-11-30): the pane under the header and its section.
   // Keyed by project, so switching project goes back to リスト.
-  const [pane, setPane] = useState<{ mode: "docs" | "calendar"; project: string; section: string | null } | null>(null);
+  const [pane, setPane] = useState<{ mode: "docs" | "calendar" | "gantt"; project: string; section: string | null } | null>(null);
   // An archived project is read-only: neither documents nor the calendar is offered (the switch is hidden too).
   const paneOpen = pane !== null && pane.project === current && !archived ? pane : null;
   const noteId = useRef(0);
@@ -433,6 +435,10 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const [calMonth, setCalMonth] = useState(() => monthOf(today));
   const calRange = monthRange(calMonth, settingsPanes.datetime.weekStart);
   const monthCal = useCalendarEventsBetween(calRange.from, calRange.to, paneOpen?.mode === "calendar");
+  // The gantt reports the range it draws; its events are fetched for that range (plus a margin).
+  const [ganttRangeState, setGanttRangeState] = useState<{ from: string; to: string } | null>(null);
+  const ganttEv = eventRange(ganttRangeState ?? { from: today, to: today }, today);
+  const ganttCal = useCalendarEventsBetween(ganttEv.from, ganttEv.to, paneOpen?.mode === "gantt" && ganttRangeState !== null);
 
   // 読み込みに失敗したプロジェクトは未保存の変更を持たないので、確認なしで再試行する。
   const retryLoad = () =>
@@ -1001,6 +1007,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
               }
         }
         onOpenSectionDocs={archived ? undefined : (section) => setPane({ mode: "docs", project: current, section })}
+        onOpenSectionGantt={archived ? undefined : (section) => setPane({ mode: "gantt", project: current, section })}
         onOpenSectionCalendar={
           archived
             ? undefined
@@ -1041,6 +1048,23 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
           onOpenTask={(no) => openTaskAt(current, no)}
           onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && completed(t))}
           onPatch={(t, patch) => void patchTask(t, patch)}
+        />
+      )}
+      {paneOpen?.mode === "gantt" && view && (
+        <GanttPane
+          key={current}
+          project={current}
+          section={paneOpen.section}
+          onSection={(section) => setPane({ mode: "gantt", project: current, section })}
+          tasks={view.tasks}
+          sections={view.sections}
+          events={projectEvents(ganttCal.events, current)}
+          eventsNote={calendarProblems(ganttCal.events).find((x) => x.project === current)?.text}
+          today={today}
+          onOpenTask={(no) => openTaskAt(current, no)}
+          onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && completed(t))}
+          onPatch={(t, patch) => void patchTask(t, patch)}
+          onRange={setGanttRangeState}
         />
       )}
       </>
@@ -1190,7 +1214,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         busy={search.busy}
       />
       {calendarEvent && <CalendarEventDialog event={calendarEvent} today={today} onClose={() => setCalendarEvent(null)} />}
-      {calendarFor !== null && <CalendarDialogHost project={calendarFor} current={cal.links[calendarFor] ?? []} onChanged={() => { void cal.refresh(true); void monthCal.refresh(true); }} onClose={() => setCalendarFor(null)} />}
+      {calendarFor !== null && <CalendarDialogHost project={calendarFor} current={cal.links[calendarFor] ?? []} onChanged={() => { void cal.refresh(true); void monthCal.refresh(true); void ganttCal.refresh(true); }} onClose={() => setCalendarFor(null)} />}
       {/* 閉じるアニメーションのため常にマウントし open で出し入れする (閉じたときの初期化は SettingsDialog 側) */}
       <SettingsDialog
         open={settingsOpen}
@@ -1242,7 +1266,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
     <AppShell
       width={width}
       // The board uses the whole pane (its columns scroll sideways); the list keeps the 800 column.
-      fullWidth={(nav.kind === "inbox" || nav.kind === "project") && projectBoard && !p.error && !!view}
+      fullWidth={(nav.kind === "inbox" || nav.kind === "project") && (projectBoard || paneOpen?.mode === "gantt") && !p.error && !!view}
       fill
       syncState={syncState}
       sidebar={sidebar}
