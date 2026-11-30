@@ -24,16 +24,23 @@ export type CalendarPaneProps = {
   onOpenTask: (no: number) => void;
   onToggleDone: (task: Task, done: boolean) => void;
   onPatch: (task: Task, patch: TaskPatch) => void;
+  /** Storybook only: the day (or "undated") chosen at the first draw. */
+  initialSelected?: string;
 };
 
 const navButton = { width: 28, height: 28, display: "grid", placeItems: "center", padding: 0, border: 0, borderRadius: 6, background: "none", color: "var(--color-text-secondary)", cursor: "pointer" } as const;
 const textButton = { padding: "4px 10px", border: "1px solid var(--color-border)", borderRadius: 6, background: "none", fontFamily: "var(--font-body)", fontSize: 13, lineHeight: "19px", color: "var(--color-text-primary)", cursor: "pointer" } as const;
 
-/** The project's calendar tab on desktop (spec 2026-11-29): toolbar, month grid, and the chosen day's list at the right. */
+/** The project's calendar tab on desktop (spec 2026-11-29): toolbar, month grid, and the chosen day's list below it. */
 export function CalendarPane(p: CalendarPaneProps) {
   const { tasks, section, today } = p;
-  const [selected, setSelected] = useState<string>(today); // a day, or "undated"
+  const [selected, setSelected] = useState<string>(p.initialSelected ?? today); // a day, or "undated"
   const [showEvents, setShowEvents] = useState(true);
+  // Moving to another month selects today when it is in that month, else the 1st, so the panel never shows a day off the grid.
+  const goMonth = (m: string) => {
+    p.onMonth(m);
+    setSelected(m === monthOf(today) ? today : `${m}-01`);
+  };
   const openEvent = useContext(OpenCalendarEventContext);
   const items = useMemo(() => calendarItems(tasks, p.events, { section, showEvents }), [tasks, p.events, section, showEvents]);
   const undated = useMemo(() => undatedTasks(tasks, section), [tasks, section]);
@@ -53,20 +60,19 @@ export function CalendarPane(p: CalendarPaneProps) {
     />
   );
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: 480, height: "calc(100vh - 220px)", marginTop: "var(--space-4)", fontFamily: "var(--font-body)" }}>
+    <div style={{ display: "flex", flexDirection: "column", paddingBottom: "var(--space-4)", marginTop: "var(--space-4)", fontFamily: "var(--font-body)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36 }}>
-        <button type="button" aria-label="前の月" onClick={() => p.onMonth(addMonths(p.month, -1))} style={navButton}>
+        <button type="button" aria-label="前の月" onClick={() => goMonth(addMonths(p.month, -1))} style={navButton}>
           <ChevronLeft size={18} />
         </button>
         <h2 style={{ margin: 0, fontSize: 16, lineHeight: "24px", fontWeight: 700, color: "var(--color-text-primary)" }}>{monthTitle(p.month)}</h2>
-        <button type="button" aria-label="次の月" onClick={() => p.onMonth(addMonths(p.month, 1))} style={navButton}>
+        <button type="button" aria-label="次の月" onClick={() => goMonth(addMonths(p.month, 1))} style={navButton}>
           <ChevronRight size={18} />
         </button>
         <button
           type="button"
           onClick={() => {
-            p.onMonth(monthOf(today));
-            setSelected(today);
+            goMonth(monthOf(today));
           }}
           style={textButton}
         >
@@ -89,12 +95,12 @@ export function CalendarPane(p: CalendarPaneProps) {
         </label>
       </div>
       {p.eventsNote && showEvents && (
-        <div role="status" style={{ fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)", margin: "4px 0" }}>
+        <div role="status" style={{ fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)", margin: "4px 0 var(--space-2)" }}>
           {p.eventsNote}
         </div>
       )}
-      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 24, marginTop: 8 }}>
-        <div style={{ minHeight: 0 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 8 }}>
+        <div style={{ height: 560 }}>
           <MonthCalendar
             month={p.month}
             weekStart={p.weekStart}
@@ -108,7 +114,7 @@ export function CalendarPane(p: CalendarPaneProps) {
             onResizeTask={(t, e, d) => p.onPatch(t, resizeTask(t, e, d))}
           />
         </div>
-        <aside aria-label="選んだ日" style={{ display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", borderLeft: "1px solid var(--color-border)", paddingLeft: 16 }}>
+        <aside aria-label="選んだ日" style={{ display: "flex", flexDirection: "column", borderTop: "1px solid var(--color-border)", paddingTop: 8 }}>
           <h3 style={{ margin: 0, display: "flex", alignItems: "center", height: 36, fontSize: 14, lineHeight: "20px", fontWeight: 700, color: "var(--color-text-primary)" }}>{isUndated ? "日付なし" : eventDayTitle(selected, today)}</h3>
           {isUndated ? undated.map(taskRow) : rows.map((x) => (x.kind === "task" ? taskRow(x.task) : <CalendarEventRow key={x.id} event={x.event} />))}
           {!isUndated && rows.length === 0 && <div style={{ padding: "8px 0", fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)" }}>この日のタスクと予定はありません</div>}

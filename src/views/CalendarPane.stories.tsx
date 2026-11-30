@@ -34,7 +34,7 @@ const EVENTS: ShownEvent[] = [
   ev("d", "家族の誕生日", "2026-12-18"),
 ];
 
-function Frame({ events = EVENTS, eventsNote, section = null }: { events?: ShownEvent[]; eventsNote?: string; section?: string | null }) {
+function Frame({ events = EVENTS, eventsNote, section = null, initialSelected }: { events?: ShownEvent[]; eventsNote?: string; section?: string | null; initialSelected?: string }) {
   const [list, setList] = useState(TASKS);
   const [sec, setSec] = useState<string | null>(section);
   const [month, setMonth] = useState(monthOf(TODAY));
@@ -61,6 +61,7 @@ function Frame({ events = EVENTS, eventsNote, section = null }: { events?: Shown
         onOpenTask={(no) => setNote(`タスク ${no} を開く`)}
         onToggleDone={(t, done) => patch(t, { progress: done ? 100 : 0 })}
         onPatch={patch}
+        initialSelected={initialSelected}
       />
       {note && <Toast text={note} actionLabel="閉じる" onAction={() => setNote(null)} onClose={() => setNote(null)} />}
     </AppShell>
@@ -78,8 +79,8 @@ export const Month: Story = {
 
 export const DaySelected: Story = {
   name: "日を選んだ",
-  // Today is the chosen day at first: three tasks and two events fill the panel.
-  render: () => <Frame />,
+  // A day with a multi-day task (12-08 to 12-10) is chosen, unlike 「月」 where today (four tasks, two events) is.
+  render: () => <Frame initialSelected="2026-12-09" />,
 };
 
 export const NoEvents: Story = {
