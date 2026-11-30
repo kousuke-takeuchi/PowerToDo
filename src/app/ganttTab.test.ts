@@ -106,3 +106,26 @@ test("scale texts in Japanese", () => {
   assert.equal(scaleText("week", "2026-12-07"), "12/7");
   assert.equal(scaleText("day", "2026-12-07"), "7");
 });
+
+test("a parent loop in hand-edited data never throws; dated tasks in it are top-level rows, dateless ones are undated", () => {
+  const self = ganttRows([task(1, { parentNo: 1, due: "2026-12-03" }), task(2, { parentNo: 2 })], [], [], ALL);
+  assert.deepEqual(ids(self.rows), ["task:1"]);
+  assert.deepEqual(self.undated.map((t) => t.no), [2]);
+  const two = ganttRows([task(1, { parentNo: 2, due: "2026-12-03" }), task(2, { parentNo: 1, due: "2026-12-04" }), task(3, { parentNo: 4 }), task(4, { parentNo: 3 })], [], [], ALL);
+  assert.deepEqual(ids(two.rows), ["task:1", "task:2"]);
+  assert.deepEqual(two.rows.map((r) => [r.parent, r.depth]), [[null, 0], [null, 0]]);
+  assert.deepEqual(two.undated.map((t) => t.no), [3, 4]);
+  // a task hanging off a loop keeps its parent link
+  const tail = ganttRows([task(1, { parentNo: 2 }), task(2, { parentNo: 1 }), task(3, { parentNo: 1, due: "2026-12-05" })], [], [], ALL);
+  assert.deepEqual(ids(tail.rows), ["task:1", "task:3"]);
+  assert.equal(tail.rows[1].parent, "task:1");
+});
+
+test("a subtask in another section than its parent is top-level in its own section, with or without a filter", () => {
+  const tasks = [task(1, { category: "設計", start: "2026-12-01", due: "2026-12-05" }), task(2, { category: "試験", parentNo: 1, due: "2026-12-08" })];
+  const filtered = ganttRows(tasks, sections, [], { ...ALL, section: "試験" });
+  assert.deepEqual(ids(filtered.rows), ["section:試験", "task:2"]);
+  const all = ganttRows(tasks, sections, [], ALL);
+  assert.deepEqual(ids(all.rows), ["section:設計", "task:1", "section:試験", "task:2"]);
+  assert.equal(all.rows[3].parent, "section:試験");
+});

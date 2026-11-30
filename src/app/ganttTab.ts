@@ -51,13 +51,34 @@ export function ganttRows(tasks: Task[], sections: Section[], events: ShownEvent
 
   const visible = tasks.filter((t) => opts.showDone || !isDone(t));
   const byNo = new Map(visible.map((t) => [t.no, t]));
+  // The parent link a row is built from: the parent must be shown, in the same section (a subtask in another section is
+  // top-level in its own), and not part of a loop (hand-edited data: a task that is its own ancestor is top-level).
+  const inLoop = (t: Task): boolean => {
+    let cur: Task | undefined = t;
+    for (let i = 0; i <= visible.length; i++) {
+      cur = cur.parentNo === undefined ? undefined : byNo.get(cur.parentNo);
+      if (!cur) return false;
+      if (cur === t) return true;
+    }
+    return false;
+  };
+  const parentOf = new Map<number, number>();
+  for (const t of visible) {
+    if (t.parentNo === undefined) continue;
+    const par = byNo.get(t.parentNo);
+    if (par && par.category === t.category && !inLoop(t)) parentOf.set(t.no, par.no);
+  }
   const children = new Map<number, Task[]>();
-  for (const t of visible) if (t.parentNo !== undefined && byNo.has(t.parentNo)) children.set(t.parentNo, [...(children.get(t.parentNo) ?? []), t]);
+  for (const t of visible) {
+    const par = parentOf.get(t.no);
+    if (par !== undefined) children.set(par, [...(children.get(par) ?? []), t]);
+  }
   // A task is a row when it has dates, or when one of its shown descendants has.
   const shownMemo = new Map<number, boolean>();
   const isShown = (t: Task): boolean => {
     const known = shownMemo.get(t.no);
     if (known !== undefined) return known;
+    shownMemo.set(t.no, false); // backstop against a cycle
     const v = span(t) !== null || (children.get(t.no) ?? []).some(isShown);
     shownMemo.set(t.no, v);
     return v;
@@ -76,7 +97,7 @@ export function ganttRows(tasks: Task[], sections: Section[], events: ShownEvent
   for (const g of groups) {
     const members = visible.filter((t) => t.category === g);
     undated.push(...members.filter((t) => !isDone(t) && !isShown(t)).sort(byOrder));
-    const top = members.filter((t) => (t.parentNo === undefined || !byNo.has(t.parentNo)) && isShown(t)).sort(byOrder);
+    const top = members.filter((t) => !parentOf.has(t.no) && isShown(t)).sort(byOrder);
     if (top.length === 0) continue;
     if (g === null) {
       for (const t of top) emit(t, null, 0);
