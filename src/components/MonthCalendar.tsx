@@ -17,6 +17,8 @@ export type MonthCalendarProps = {
   today: string;
   items: CalItem[];
   selected: string | null; // the chosen day, highlighted
+  /** Desktop only: the most event rows a day shows before 「+n 件」; omitted fits as many as the cell holds. */
+  dayMaxEvents?: number;
   variant: "desktop" | "mobile"; // mobile: no event rows, up to 3 dots per day, no drag
   onSelectDay: (date: string) => void;
   onOpenItem?: (item: CalItem) => void;
@@ -55,7 +57,7 @@ export function MonthCalendar(p: MonthCalendarProps) {
         fixedWeekCount
         headerToolbar={false}
         height="100%"
-        dayMaxEvents={!mobile}
+        dayMaxEvents={mobile ? false : (p.dayMaxEvents ?? true)}
         events={
           mobile
             ? []

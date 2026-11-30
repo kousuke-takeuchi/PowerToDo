@@ -45,6 +45,7 @@ function Frame({ events = EVENTS, eventsNote, section = null, initialSelected }:
     <AppShell
       sidebar={<Sidebar active={{ kind: "project", name: "買い物" }} counts={counts} projects={projects} syncState="synced" lastSyncedAt="09:41" />}
       syncState="synced"
+      fill
     >
       <ProjectView project="買い物" tasks={list} sections={sections} today={TODAY} mode="calendar" onMode={() => undefined} />
       <CalendarPane

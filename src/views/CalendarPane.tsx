@@ -100,7 +100,7 @@ export function CalendarPane(p: CalendarPaneProps) {
         </div>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 8 }}>
-        <div style={{ height: 560 }}>
+        <div style={{ height: 720 }}>
           <MonthCalendar
             month={p.month}
             weekStart={p.weekStart}
@@ -108,6 +108,7 @@ export function CalendarPane(p: CalendarPaneProps) {
             items={items}
             selected={isUndated ? null : selected}
             variant="desktop"
+            dayMaxEvents={3}
             onSelectDay={setSelected}
             onOpenItem={(x) => (x.kind === "task" ? p.onOpenTask(x.task.no) : openEvent?.(x.event))}
             onMoveTask={(t, d) => p.onPatch(t, moveTask(t, d))}
