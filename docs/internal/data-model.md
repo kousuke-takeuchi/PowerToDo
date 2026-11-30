@@ -154,7 +154,7 @@ macOS は `~/Library/Application Support/app.powertodo/` である。同期し�
 | `settings.json` | `dataDir` (データフォルダ)、`sync` (同期先、NAS の URL とユーザー、Google のメールアドレス)、`updates`、`autostart`、`startView`。既定の値は書かない |
 | `sync.json` | 同期の記録 (同期先、前回の同期の時刻、ファイルごとの版とハッシュ) |
 | `sync-base/` | 前回の同期のときのファイルの中身 (タスクごとに合わせるための土台) |
-| `calendar.json` | Google カレンダー用にログインしているアカウントのメールアドレスと、カレンダーごとの前回の取り込み (予定、時刻)。トークンは入れない |
+| `calendar.json` | Google カレンダー用にログインしているアカウントのメールアドレスと、取り込んだ予定の控え。控えはカレンダーと取り込んだ範囲 (日付の始めと終わり) ごとに分け、カレンダーごとに新しい 6 つまで残す。トークンは入れない |
 | `fired.json` | 届けたリマインダーの記録。消すと、直近 24 時間の分がもう一度出ることがある |
 | `tailscale/` | 中の Tailscale の状態 |
 | `.window-state.json` | ウインドウの大きさ、位置、最大化 (window-state プラグイン。デスクトップだけ)。置き場所はアプリの設定の場所 (`app_config_dir`) で、macOS と Windows ではここと同じ。Linux では `~/.config/app.powertodo/` |

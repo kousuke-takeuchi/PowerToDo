@@ -342,7 +342,7 @@ pub async fn calendar_events(
         if errors.contains_key(&key) || !file.accounts.contains(&link.account) {
             continue;
         }
-        if !force && is_fresh(file.get(&link.account, &link.calendar_id), now) {
+        if !force && is_fresh(file.get(&link.account, &link.calendar_id, from, to), now) {
             continue;
         }
         let Some(source) = token_source(&app, &link.account).await? else {
@@ -359,7 +359,7 @@ pub async fn calendar_events(
             .await
         {
             Ok(events) => {
-                file.put(&link.account, &link.calendar_id, now, events);
+                file.put(&link.account, &link.calendar_id, from, to, now, events);
                 fetched_any = true;
             }
             Err(e) => {
@@ -381,7 +381,7 @@ pub async fn calendar_events(
             if !file.accounts.contains(&link.account) {
                 needs_login = true;
             }
-            if let Some(e) = file.get(&link.account, &link.calendar_id) {
+            if let Some(e) = file.get(&link.account, &link.calendar_id, from, to) {
                 events.extend(e.events.iter().cloned().map(|event| PlacedEvent {
                     event,
                     color: link.color.clone(),
