@@ -41,6 +41,11 @@ fn calendar_prefix(account: &str, calendar_id: &str) -> String {
     format!("{account}|{calendar_id}|")
 }
 
+/// The cache key of the version before ranges (`account|calendar`), never read again.
+fn legacy_key(account: &str, calendar_id: &str) -> String {
+    format!("{account}|{calendar_id}")
+}
+
 /// The cache key of one range (`from` and `to` inclusive, `YYYY-MM-DD`) of one calendar of one account.
 pub fn range_key(account: &str, calendar_id: &str, from: NaiveDate, to: NaiveDate) -> String {
     format!(
@@ -93,8 +98,6 @@ impl CalendarFile {
         now: i64,
         events: Vec<CalEvent>,
     ) {
-        // The key of the version before ranges (`account|calendar`) is never read again.
-        self.cache.remove(&format!("{account}|{calendar_id}"));
         self.cache.insert(
             range_key(account, calendar_id, from, to),
             CacheEntry {
@@ -102,6 +105,12 @@ impl CalendarFile {
                 events,
             },
         );
+        self.prune(account, calendar_id);
+    }
+
+    /// Drops the legacy key of the calendar and keeps only its newest `MAX_RANGES_PER_CALENDAR` ranges.
+    pub fn prune(&mut self, account: &str, calendar_id: &str) {
+        self.cache.remove(&legacy_key(account, calendar_id));
         let prefix = calendar_prefix(account, calendar_id);
         let mut mine: Vec<(i64, String)> = self
             .cache
@@ -114,6 +123,15 @@ impl CalendarFile {
             for (_, k) in &mine[..mine.len() - MAX_RANGES_PER_CALENDAR] {
                 self.cache.remove(k);
             }
+        }
+    }
+
+    /// Merges the cache of a fetch into this (freshly read) file and prunes each calendar that was fetched.
+    pub fn merge_fetched(&mut self, from: &CalendarFile, fetched: &[(String, String)]) {
+        self.cache
+            .extend(from.cache.iter().map(|(k, v)| (k.clone(), v.clone())));
+        for (account, calendar_id) in fetched {
+            self.prune(account, calendar_id);
         }
     }
 
@@ -274,6 +292,55 @@ mod tests {
             f.get("a@x.com", "other", d("2026-01-01"), d("2026-02-11"))
                 .is_some(),
             "another calendar is not counted"
+        );
+    }
+
+    #[test]
+    fn merging_a_fetch_prunes_what_is_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut disk = CalendarFile::default();
+        disk.cache.insert(
+            "a@x.com|c".into(),
+            CacheEntry {
+                fetched_at: 1,
+                events: vec![],
+            },
+        );
+        for i in 0..8 {
+            let from = d("2026-01-01") + chrono::Duration::days(i * 40);
+            disk.cache.insert(
+                range_key("a@x.com", "c", from, from + chrono::Duration::days(41)),
+                CacheEntry {
+                    fetched_at: 100 + i,
+                    events: vec![],
+                },
+            );
+        }
+        disk.save(dir.path()).unwrap();
+        let mut fetched = CalendarFile::load(dir.path());
+        fetched.put(
+            "a@x.com",
+            "c",
+            d("2027-01-01"),
+            d("2027-02-11"),
+            200,
+            vec![],
+        );
+        let mut again = CalendarFile::load(dir.path());
+        again.merge_fetched(&fetched, &[("a@x.com".into(), "c".into())]);
+        again.save(dir.path()).unwrap();
+        let loaded = CalendarFile::load(dir.path());
+        let mine = loaded
+            .cache
+            .keys()
+            .filter(|k| k.starts_with("a@x.com|c|"))
+            .count();
+        assert_eq!(mine, 6);
+        assert!(!loaded.cache.contains_key("a@x.com|c"));
+        assert!(
+            loaded
+                .get("a@x.com", "c", d("2027-01-01"), d("2027-02-11"))
+                .is_some()
         );
     }
 

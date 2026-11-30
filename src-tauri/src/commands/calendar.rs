@@ -336,7 +336,7 @@ pub async fn calendar_events(
     let api = CalendarApi::production().map_err(api_error)?;
     // One fetch per (account, calendar), however many projects share it.
     let mut errors: BTreeMap<(String, String), String> = BTreeMap::new();
-    let mut fetched_any = false;
+    let mut fetched: Vec<(String, String)> = Vec::new();
     for link in links.values().flatten() {
         let key = (link.account.clone(), link.calendar_id.clone());
         if errors.contains_key(&key) || !file.accounts.contains(&link.account) {
@@ -360,17 +360,25 @@ pub async fn calendar_events(
         {
             Ok(events) => {
                 file.put(&link.account, &link.calendar_id, from, to, now, events);
-                fetched_any = true;
+                fetched.push(key.clone());
             }
             Err(e) => {
                 errors.insert(key, e.to_string());
             }
         }
     }
-    if fetched_any {
+    if !fetched.is_empty() {
         // Only the cache changed here: merge it into the file as it is now (a login may have changed the accounts meanwhile).
         let cache = file.cache.clone();
-        update_file(&dir, move |f| f.cache.extend(cache))?;
+        update_file(&dir, move |f| {
+            f.merge_fetched(
+                &CalendarFile {
+                    cache,
+                    ..Default::default()
+                },
+                &fetched,
+            )
+        })?;
     }
     let mut out = BTreeMap::new();
     for (project, project_links) in links {
