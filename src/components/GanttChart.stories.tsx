@@ -31,7 +31,7 @@ const meta = { title: "Components/GanttChart", component: GanttChart, parameters
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function Demo({ scale, variant }: { scale: GanttScale; variant: "desktop" | "mobile" }) {
+function Demo({ scale, variant, save = true }: { scale: GanttScale; variant: "desktop" | "mobile"; save?: boolean }) {
   const [tasks, setTasks] = useState(tasks0);
   const { rows } = useMemo(() => ganttRows(tasks, sections, events, { section: null, showEvents: true, showDone: true }), [tasks]);
   const range = useMemo(() => ganttRange(rows, "2026-12-03"), [rows]);
@@ -52,7 +52,7 @@ function Demo({ scale, variant }: { scale: GanttScale; variant: "desktop" | "mob
       onOpenRow={(r) => say(`open ${r.id}`)}
       onPatch={(t, patch: TaskPatch) => {
         say(`patch ${t.no} ${JSON.stringify(patch)}`);
-        setTasks((all) => all.map((x) => (x.no === t.no ? ({ ...x, ...patch } as Task) : x)));
+        if (save) setTasks((all) => all.map((x) => (x.no === t.no ? ({ ...x, ...patch } as Task) : x)));
       }}
     />
   );
@@ -69,4 +69,5 @@ const args = { rows: [], range: { from: "2026-11-01", to: "2027-01-31" }, scale:
 export const Day: Story = { name: "日", args, render: () => <Demo scale="day" variant="desktop" /> };
 export const Week: Story = { name: "週", args, render: () => <Demo scale="week" variant="desktop" /> };
 export const Month: Story = { name: "月", args, render: () => <Demo scale="month" variant="desktop" /> };
+export const NoSave: Story = { name: "保存しない", args, render: () => <Demo scale="day" variant="desktop" save={false} /> };
 export const IPhone: Story = { name: "iPhone", args, render: () => <Demo scale="day" variant="mobile" /> };

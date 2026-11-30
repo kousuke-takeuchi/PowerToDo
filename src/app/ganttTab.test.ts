@@ -37,6 +37,11 @@ test("bars: due only is one day, start and due a span, start only one day, a bro
   assert.deepEqual(rows.map((r) => [r.start, r.end]), [["2026-12-03", "2026-12-04"], ["2026-12-01", "2026-12-05"], ["2026-12-06", "2026-12-07"], ["2026-12-05", "2026-12-06"]]);
 });
 
+test("a broken row (start after due) can be moved but not resized", () => {
+  const { rows } = ganttRows([task(1, { start: "2026-12-10", due: "2026-12-05" })], [], [], ALL);
+  assert.deepEqual([rows[0].editable, rows[0].resizable], [true, false]);
+});
+
 test("a task row carries its progress, priority color and done state; done tasks cannot be dragged", () => {
   const { rows } = ganttRows([task(1, { due: "2026-12-03", progress: 40, priority: 2 }), task(2, { due: "2026-12-03", progress: 100 })], [], [], ALL);
   assert.deepEqual([rows[0].progress, rows[0].color, rows[0].editable, rows[0].resizable], [40, "var(--color-priority-2)", true, true]);

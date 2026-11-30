@@ -18,7 +18,7 @@
   --wx-gantt-border-color: var(--color-border);
   --wx-gantt-border: 1px solid var(--color-border);
   --wx-gantt-icon-color: var(--color-text-secondary);
-  --wx-gantt-select-color: var(--color-bg-hover);
+  --wx-gantt-select-color: var(--color-accent-soft);
   --wx-gantt-task-font-color: var(--color-text-primary);
   --wx-gantt-bar-border-radius: 4px;
   --wx-grid-header-text-transform: none;

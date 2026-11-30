@@ -65,7 +65,7 @@ export function ganttRows(tasks: Task[], sections: Section[], events: ShownEvent
   const emit = (t: Task, parent: string | null, depth: number) => {
     const s = span(t);
     const done = isDone(t);
-    rows.push({ id: `task:${t.no}`, kind: "task", parent, depth, text: t.title, start: s?.start, end: s?.end, progress: t.progress, color: PRIORITY_CSS[t.priority], done, editable: !done && s !== null, resizable: !done && s !== null, task: t });
+    rows.push({ id: `task:${t.no}`, kind: "task", parent, depth, text: t.title, start: s?.start, end: s?.end, progress: t.progress, color: PRIORITY_CSS[t.priority], done, editable: !done && s !== null, resizable: !done && s !== null && !(t.start && t.due && t.start > t.due), task: t });
     for (const c of [...(children.get(t.no) ?? [])].sort(byOrder)) if (isShown(c)) emit(c, `task:${t.no}`, depth + 1);
   };
 

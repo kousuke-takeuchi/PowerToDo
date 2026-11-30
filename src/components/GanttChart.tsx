@@ -36,7 +36,8 @@ function scalesFor(scale: GanttScale): IScaleConfig[] {
 }
 
 /** Edits the chart must never make by itself: nothing is added, deleted, reordered, linked or edited inline. */
-const BLOCKED = ["add-task", "delete-task", "move-task", "copy-task", "indent-task", "add-link", "update-link", "delete-link"] as const;
+// `hotkey` carries the arrow keys (they would select a row and so open its detail), copy/cut/paste/duplicate, backspace and undo.
+const BLOCKED = ["add-task", "delete-task", "move-task", "copy-task", "cut-task", "paste-task", "indent-task", "add-link", "update-link", "delete-link", "hotkey"] as const;
 
 /** The dated rows to SVAR tasks; a row without dates is given a placeholder day and no bar (see `ptd-nobar`). */
 function toTasks(rows: GanttRow[]): ITask[] {
@@ -82,10 +83,22 @@ export function GanttChart(p: GanttChartProps) {
     for (const a of BLOCKED) api.intercept(a, () => false);
     // A double click opens SVAR's editor; here it opens nothing (the first click already opened the detail).
     api.intercept("show-editor", () => false);
+    // In-progress `drag-task` moves the bar's geometry in the store; the geometry at the first move is kept so that a
+    // drop that saves nothing (or is refused) puts the bar back (the dates are cancelled by `update-task` -> false).
+    const start0 = new Map<string, { x: number; w: number }>();
+    const restore = (id: string | number) => {
+      const o = start0.get(String(id));
+      start0.clear();
+      if (o) void api.exec("drag-task", { id, left: o.x, width: o.w, inProgress: false });
+    };
     api.intercept("drag-task", (ev) => {
       const row = live.current.byId.get(String(ev.id));
       if (live.current.readonly || !row?.editable) return false;
       dragged = Date.now();
+      if (ev.inProgress && !start0.has(String(ev.id))) {
+        const t = api.getTask(ev.id);
+        start0.set(String(ev.id), { x: t.$x, w: t.$w });
+      }
       return true;
     });
     // A drag end arrives as `update-task` with `diff` (days: the chart's length unit is always "day") and a `task` holding
@@ -95,14 +108,17 @@ export function GanttChart(p: GanttChartProps) {
       dragged = Date.now();
       const row = live.current.byId.get(String(ev.id));
       const diff = ev.diff;
-      if (live.current.readonly || !diff || !row?.editable || !row.task || !row.start || !row.end) return false;
       const t = ev.task;
-      if (!(t.start && t.end) && !row.resizable) return false;
+      if (live.current.readonly || !diff || !row?.editable || !row.task || !row.start || !row.end || (!(t.start && t.end) && !row.resizable)) {
+        restore(ev.id);
+        return false;
+      }
       let patch: TaskPatch = {};
       if (t.start && t.end) patch = moveTask(row.task, diff);
       else if (t.start) patch = resizeTask(row.task, "start", plusDays(row.start, diff));
       else if (t.end) patch = resizeTask(row.task, "end", plusDays(row.end, diff - 1));
       if (Object.keys(patch).length > 0) live.current.onPatch?.(row.task, patch);
+      restore(ev.id);
       return false;
     });
     api.on("select-task", (ev) => {
