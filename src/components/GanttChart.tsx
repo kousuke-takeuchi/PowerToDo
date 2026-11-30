@@ -56,6 +56,14 @@ function toTasks(rows: GanttRow[]): ITask[] {
   });
 }
 
+/** The x of the middle of today's column from the chart's fresh state, or null before the chart has its scales. */
+function todayPosition(api: IApi, today: string): number | null {
+  const st = api.getState();
+  const sc = st._scales;
+  if (!sc || !st.cellWidth) return null;
+  return ((sc.diff(toDate(today), sc.start, "hour") + sc.diff(toDate(plusDays(today, 1)), sc.start, "hour")) / 2) * st.cellWidth;
+}
+
 export function GanttChart(p: GanttChartProps) {
   const { rows, range, scale, today, variant, onOpenRow, onPatch, scrollToTodayKey } = p;
   const readonly = variant === "mobile";
@@ -153,9 +161,8 @@ export function GanttChart(p: GanttChartProps) {
     const place = () => {
       const st = api.getState();
       const sc = st._scales;
-      if (!sc || !st.cellWidth) return;
-      const d = toDate(today);
-      const x = ((sc.diff(d, sc.start, "hour") + sc.diff(toDate(plusDays(today, 1)), sc.start, "hour")) / 2) * st.cellWidth;
+      const x = todayPosition(api, today);
+      if (x === null || !sc || !st.cellWidth) return;
       setTodayX(x);
       if (variant === "mobile") {
         // The chart stretches its cells to fill a wider box (`_cellWidth` is the asked width), so size the box from the asked width.
@@ -182,19 +189,34 @@ export function GanttChart(p: GanttChartProps) {
     return () => mo.disconnect();
   }, []);
 
+  // Scroll today into view when asked, once on mount and after a scale change. The position is read from the chart's
+  // fresh state (not the stored `todayX`, which can still hold the old scale's cell width) and again after two frames,
+  // when the chart has applied the new (possibly stretched) cell width.
   useEffect(() => {
     const api = apiRef.current;
-    if (!api || todayX === null) return;
-    if (variant === "mobile") {
-      // Phone: the whole chart is as wide as its range and this box scrolls sideways (the name column stays, see the CSS).
-      const box = scroller.current;
-      if (box) box.scrollLeft = Math.max(0, Math.round(todayX - (box.clientWidth - NAME_WIDTH.mobile) / 3));
-    } else {
-      const st = api.getState();
-      void api.exec("scroll-chart", { left: Math.max(0, Math.round(todayX - (st._chartWidth ?? 600) / 3)) });
-    }
-    // Only when asked (and once on mount), not when `todayX` moves with a scale change.
-  }, [scrollToTodayKey, todayX === null, innerW]);
+    if (!api || !ready) return;
+    const go = () => {
+      const x = todayPosition(api, today);
+      if (x === null) return;
+      if (variant === "mobile") {
+        const box = scroller.current;
+        if (box) box.scrollLeft = Math.max(0, Math.round(x - (box.clientWidth - NAME_WIDTH.mobile) / 3));
+      } else {
+        void api.exec("scroll-chart", { left: Math.max(0, Math.round(x - (api.getState()._chartWidth ?? 600) / 3)) });
+      }
+    };
+    go();
+    let r2 = 0;
+    const r1 = requestAnimationFrame(() => {
+      r2 = requestAnimationFrame(go);
+    });
+    return () => {
+      cancelAnimationFrame(r1);
+      cancelAnimationFrame(r2);
+    };
+    // Not when `today` or the range moves (the chart keeps its place then), only on these triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollToTodayKey, scale, ready, innerW]);
 
   const chart = (
     <>

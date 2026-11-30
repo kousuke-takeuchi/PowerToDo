@@ -438,7 +438,12 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   // The gantt reports the range it draws; its events are fetched for that range (plus a margin).
   const [ganttRangeState, setGanttRangeState] = useState<{ from: string; to: string } | null>(null);
   const ganttEv = eventRange(ganttRangeState ?? { from: today, to: today }, today);
-  const ganttCal = useCalendarEventsBetween(ganttEv.from, ganttEv.to, paneOpen?.mode === "gantt" && ganttRangeState !== null);
+  const ganttOpen = paneOpen?.mode === "gantt";
+  useEffect(() => {
+    if (!ganttOpen) setGanttRangeState(null); // reopening (or another project) starts from the pane's own range
+  }, [ganttOpen, current]);
+  const ganttCal = useCalendarEventsBetween(ganttEv.from, ganttEv.to, ganttOpen && ganttRangeState !== null);
+  const ganttEvents = useMemo(() => projectEvents(ganttCal.events, current), [ganttCal.events, current]);
 
   // 読み込みに失敗したプロジェクトは未保存の変更を持たないので、確認なしで再試行する。
   const retryLoad = () =>
@@ -1058,7 +1063,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
           onSection={(section) => setPane({ mode: "gantt", project: current, section })}
           tasks={view.tasks}
           sections={view.sections}
-          events={projectEvents(ganttCal.events, current)}
+          events={ganttEvents}
           eventsNote={calendarProblems(ganttCal.events).find((x) => x.project === current)?.text}
           today={today}
           onOpenTask={(no) => openTaskAt(current, no)}

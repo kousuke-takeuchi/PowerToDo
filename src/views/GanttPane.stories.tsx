@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ShownEvent } from "../app/calendarEvents";
-import type { GanttScale } from "../app/ganttTab";
+import { eventRange, type GanttScale } from "../app/ganttTab";
 import { Toast } from "../components/Toast";
 import { counts, projects, sections } from "../mock/data";
 import type { Task, TaskPatch } from "../types/model";
@@ -101,4 +101,45 @@ export const NoEvents: Story = {
 export const HideDone: Story = {
   name: "完了を隠す",
   render: () => <Frame initialShowDone={false} />,
+};
+
+// Mimics the app's wiring: the pane reports its range, the "hook" clears the events when the range changes and then
+// returns one event at the far edge of the fetched range. It must settle (the counter stops).
+function RangeLoop() {
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  const [fetched, setFetched] = useState<ShownEvent[]>([]);
+  const [calls, setCalls] = useState(0);
+  const ev2 = range ? eventRange(range, TODAY) : null;
+  useEffect(() => {
+    setFetched([]);
+    if (!ev2) return;
+    const id = window.setTimeout(() => setFetched([{ id: "edge", project: "買い物", color: "#16a765", title: "範囲の端の予定", date: ev2.to, allDay: true }]), 100);
+    return () => window.clearTimeout(id);
+  }, [ev2?.from, ev2?.to]);
+  return (
+    <div style={{ height: "100vh", display: "flex", flexDirection: "column", padding: "0 24px" }}>
+      <GanttPane
+        project="買い物"
+        section={null}
+        onSection={() => undefined}
+        tasks={TASKS}
+        sections={sections}
+        events={fetched}
+        today={TODAY}
+        onOpenTask={() => undefined}
+        onToggleDone={() => undefined}
+        onPatch={() => undefined}
+        onRange={(r) => {
+          setCalls((n) => n + 1);
+          setRange(r);
+        }}
+      />
+      <div data-testid="range-calls" style={{ position: "fixed", right: 8, bottom: 8, fontSize: 12 }}>onRange 呼び出し: {calls}</div>
+    </div>
+  );
+}
+
+export const RangeSettles: Story = {
+  name: "範囲の報告 (確認用)",
+  render: () => <RangeLoop />,
 };

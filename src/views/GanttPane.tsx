@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { OpenCalendarEventContext } from "../app/CalendarEventContext";
 import type { ShownEvent } from "../app/calendarEvents";
@@ -43,7 +43,13 @@ export function GanttPane(p: GanttPaneProps) {
   const openEvent = useContext(OpenCalendarEventContext);
   const { rows, undated } = useMemo(() => ganttRows(tasks, sections, events, { section, showEvents, showDone }), [tasks, sections, events, section, showEvents, showDone]);
   const range = useMemo(() => ganttRange(rows, today), [rows, today]);
-  useEffect(() => onRange({ from: range.from, to: range.to }), [range.from, range.to, onRange]);
+  // The range reported for fetching events comes from the task rows only: events fetched for a range must not widen
+  // that range (the events hook clears them when it changes, which would loop).
+  const fetchRange = useMemo(() => ganttRange(ganttRows(tasks, sections, [], { section, showEvents: false, showDone: true }).rows, today), [tasks, sections, section, today]);
+  // Only a change of the range reports, whatever identity `onRange` has.
+  const report = useRef(onRange);
+  report.current = onRange;
+  useEffect(() => report.current({ from: fetchRange.from, to: fetchRange.to }), [fetchRange.from, fetchRange.to]);
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, paddingBottom: "var(--space-4)", marginTop: "var(--space-4)", fontFamily: "var(--font-body)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 36 }}>
