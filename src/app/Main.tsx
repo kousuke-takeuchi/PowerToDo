@@ -1039,7 +1039,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
           today={today}
           weekStart={settingsPanes.datetime.weekStart}
           onOpenTask={(no) => openTaskAt(current, no)}
-          onToggleDone={(t, done) => void crossToggle(t, done)}
+          onToggleDone={(t, done) => void p.completeTask(t.no, done).then((ok) => ok && done && completed(t))}
           onPatch={(t, patch) => void patchTask(t, patch)}
         />
       )}
