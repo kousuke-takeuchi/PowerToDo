@@ -39,6 +39,8 @@ export function MonthCalendar(p: MonthCalendarProps) {
   useEffect(() => {
     ref.current?.getApi().gotoDate(`${p.month}-01`);
   }, [p.month]);
+  const monthRef = useRef(p.month);
+  monthRef.current = p.month;
   const mobile = p.variant === "mobile";
   const byId = useMemo(() => new Map(p.items.map((x) => [x.id, x])), [p.items]);
   return (
@@ -108,7 +110,7 @@ export function MonthCalendar(p: MonthCalendarProps) {
           p.onSelectDay(ymd(info.date));
           // No popover (an undefined return opens it). An unknown action name makes FullCalendar jump to that date,
           // which can leave the month on a trailing-week day, so put the grid back on the month it was given.
-          setTimeout(() => ref.current?.getApi().gotoDate(`${p.month}-01`), 0);
+          setTimeout(() => ref.current?.getApi().gotoDate(`${monthRef.current}-01`), 0);
           return "none";
         }}
         eventClick={(info) => {
