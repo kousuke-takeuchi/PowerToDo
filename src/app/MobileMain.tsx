@@ -191,7 +191,8 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const ganttEv = eventRange(ganttRangeState ?? { from: today, to: today }, today);
   const ganttProject = screen.kind === "gantt" ? screen.project : null;
   useEffect(() => {
-    setGanttRangeState(null); // leaving the screen, or another project, starts from the screen's own range
+    // Only on leaving the screen: on opening, the child's report effect has already run (children first) and must not be undone.
+    if (ganttProject === null) setGanttRangeState(null);
   }, [ganttProject]);
   const ganttCal = useCalendarEventsBetween(ganttEv.from, ganttEv.to, screen.kind === "gantt" && ganttRangeState !== null);
   const ganttEvents = useMemo(() => projectEvents(ganttCal.events, ganttProject ?? ""), [ganttCal.events, ganttProject]);
