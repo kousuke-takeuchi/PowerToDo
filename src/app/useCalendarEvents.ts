@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { CalendarLink, ProjectEvents } from "../types/model";
+import { plusDays } from "./calendarTab";
 
 const POLL_MS = 5 * 60_000;
 
-/** `YYYY-MM-DD` of `ymd` plus `days`. */
-function plusDays(ymd: string, days: number): string {
-  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + days));
-  return d.toISOString().slice(0, 10);
-}
-
 /**
- * Spec 2026-11-27: the events of every project that has a Google calendar, for `today` to `today + days`.
+ * The events of every project that has a Google calendar, for `from` to `to`.
  * The backend fetches a calendar at most every 5 minutes (unless forced); this re-asks on start, every 5 minutes, and when the app
  * comes back to the front. A failure shows what was fetched before (the backend keeps it) and the reason per project.
  */
-export function useCalendarEvents(today: string, days = 91, enabled = true) {
+export function useCalendarEventsBetween(from: string, to: string, enabled = true) {
   const [events, setEvents] = useState<Record<string, ProjectEvents>>({});
   const [links, setLinks] = useState<Record<string, CalendarLink[]>>({});
   const seq = useRef(0);
@@ -23,7 +18,7 @@ export function useCalendarEvents(today: string, days = 91, enabled = true) {
     async (force = false) => {
       const mine = ++seq.current;
       try {
-        const [l, e] = await Promise.all([api.calendarLinks(), api.calendarEvents(today, plusDays(today, days), force)]);
+        const [l, e] = await Promise.all([api.calendarLinks(), api.calendarEvents(from, to, force)]);
         if (mine !== seq.current) return;
         setLinks(l);
         setEvents(e);
@@ -31,8 +26,9 @@ export function useCalendarEvents(today: string, days = 91, enabled = true) {
         // Not shown as an error banner: the next pull / focus tries again (the rows keep the earlier events).
       }
     },
-    [today, days],
+    [from, to],
   );
+  useEffect(() => setEvents({}), [from, to]);
   useEffect(() => {
     if (!enabled) return;
     void refresh(false);
@@ -47,4 +43,9 @@ export function useCalendarEvents(today: string, days = 91, enabled = true) {
     };
   }, [refresh, enabled]);
   return { events, links, refresh };
+}
+
+/** Spec 2026-11-27: `today` to `today + days` (the lists). */
+export function useCalendarEvents(today: string, days = 91, enabled = true) {
+  return useCalendarEventsBetween(today, plusDays(today, days), enabled);
 }
