@@ -53,6 +53,7 @@ function Demo({ scale, variant, save = true }: { scale: GanttScale; variant: "de
       onPatch={(t, patch: TaskPatch) => {
         say(`patch ${t.no} ${JSON.stringify(patch)}`);
         if (save) setTasks((all) => all.map((x) => (x.no === t.no ? ({ ...x, ...patch } as Task) : x)));
+        return Promise.resolve(save); // false: the save failed, the bar goes back
       }}
     />
   );

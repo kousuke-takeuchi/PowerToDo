@@ -20,7 +20,7 @@ export type GanttPaneProps = {
   today: string;
   onOpenTask: (no: number) => void;
   onToggleDone: (task: Task, done: boolean) => void;
-  onPatch: (task: Task, patch: TaskPatch) => void;
+  onPatch: (task: Task, patch: TaskPatch) => void | Promise<boolean>;
   /** The range the pane shows, reported so the parent fetches its events. */
   onRange: (range: { from: string; to: string }) => void;
   /** Storybook only: the scale chosen at the first draw. */

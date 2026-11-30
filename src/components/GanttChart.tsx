@@ -15,7 +15,7 @@ export type GanttChartProps = {
   today: string;
   variant: "desktop" | "mobile"; // mobile: read only (no drag), narrow name column
   onOpenRow: (row: GanttRow) => void; // task rows open the task detail, event rows the event detail
-  onPatch?: (task: Task, patch: TaskPatch) => void; // desktop drag result
+  onPatch?: (task: Task, patch: TaskPatch) => void | Promise<boolean>; // desktop drag result; resolves false when the save failed
   scrollToTodayKey?: number; // bump to scroll today into view
 };
 
@@ -26,6 +26,7 @@ const toYmd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1
 /** SVAR switches to a one-panel "compact mode" at 650px wide or less (`gantt-store`: `dr = 650`). */
 const COMPACT_LIMIT = 650;
 const NAME_WIDTH = { desktop: 260, mobile: 120 } as const;
+const weekend = (date: Date, unit: string) => (unit === "day" && (date.getDay() === 0 || date.getDay() === 6) ? "ptd-weekend" : "");
 const CELL_WIDTH: Record<GanttScale, number> = { day: 32, week: 72, month: 96 };
 
 function scalesFor(scale: GanttScale): IScaleConfig[] {
@@ -40,7 +41,7 @@ function scalesFor(scale: GanttScale): IScaleConfig[] {
 const BLOCKED = ["add-task", "delete-task", "move-task", "copy-task", "cut-task", "paste-task", "indent-task", "add-link", "update-link", "delete-link", "hotkey"] as const;
 
 /** The dated rows to SVAR tasks; a row without dates is given a placeholder day and no bar (see `ptd-nobar`). */
-function toTasks(rows: GanttRow[]): ITask[] {
+function toTasks(rows: GanttRow[], closed: ReadonlySet<string>): ITask[] {
   return rows.map((r) => {
     const dated = r.start !== undefined && r.end !== undefined;
     return {
@@ -48,7 +49,7 @@ function toTasks(rows: GanttRow[]): ITask[] {
       parent: r.parent ?? 0,
       text: r.text,
       type: r.kind === "events" || r.kind === "section" ? "summary" : "task",
-      open: true,
+      open: !closed.has(r.id),
       progress: r.progress,
       start: dated ? toDate(r.start!) : undefined,
       end: dated ? toDate(r.end!) : undefined,
@@ -68,7 +69,12 @@ export function GanttChart(p: GanttChartProps) {
   const { rows, range, scale, today, variant, onOpenRow, onPatch, scrollToTodayKey } = p;
   const readonly = variant === "mobile";
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
-  const tasks = useMemo(() => toTasks(rows), [rows]);
+  // Groups the user has closed (from SVAR's `open-task`), kept so an edit's refresh does not reopen them. Not kept across mounts.
+  const closed = useRef(new Set<string>());
+  // Bumped when a drop was saved nowhere, so the chart is given its rows again and draws the saved dates.
+  const [redraw, setRedraw] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const tasks = useMemo(() => toTasks(rows, closed.current), [rows, redraw]);
   const scales = useMemo(() => scalesFor(scale), [scale]);
   const start = useMemo(() => toDate(range.from), [range.from]);
   const end = useMemo(() => toDate(plusDays(range.to, 1)), [range.to]);
@@ -99,6 +105,10 @@ export function GanttChart(p: GanttChartProps) {
       start0.clear();
       if (o) void api.exec("drag-task", { id, left: o.x, width: o.w, inProgress: false });
     };
+    api.on("open-task", (ev) => {
+      if (ev.mode) closed.current.delete(String(ev.id));
+      else closed.current.add(String(ev.id));
+    });
     api.intercept("drag-task", (ev) => {
       const row = live.current.byId.get(String(ev.id));
       if (live.current.readonly || !row?.editable) return false;
@@ -107,6 +117,8 @@ export function GanttChart(p: GanttChartProps) {
         const t = api.getTask(ev.id);
         start0.set(String(ev.id), { x: t.$x, w: t.$w });
       }
+      // A drag that ends without `update-task` (shorter than half a cell) must not leave a stale position behind.
+      if (!ev.inProgress) start0.delete(String(ev.id));
       return true;
     });
     // A drag end arrives as `update-task` with `diff` (days: the chart's length unit is always "day") and a `task` holding
@@ -125,8 +137,17 @@ export function GanttChart(p: GanttChartProps) {
       if (t.start && t.end) patch = moveTask(row.task, diff);
       else if (t.start) patch = resizeTask(row.task, "start", plusDays(row.start, diff));
       else if (t.end) patch = resizeTask(row.task, "end", plusDays(row.end, diff - 1));
-      if (Object.keys(patch).length > 0) live.current.onPatch?.(row.task, patch);
-      restore(ev.id);
+      if (Object.keys(patch).length === 0 || !live.current.onPatch) {
+        restore(ev.id);
+        return false;
+      }
+      // Saved: the next `rows` draw the new dates, so the bar stays where it was dropped (no jump back). A failed save
+      // (the parent resolves false) puts the bar back by giving the chart its unchanged rows again.
+      start0.clear();
+      void Promise.resolve(live.current.onPatch(row.task, patch)).then(
+        (ok) => ok === false && setRedraw((n) => n + 1),
+        () => setRedraw((n) => n + 1),
+      );
       return false;
     });
     api.on("select-task", (ev) => {
@@ -233,7 +254,7 @@ export function GanttChart(p: GanttChartProps) {
             columns={columns}
             readonly={readonly}
             taskTemplate={Bar}
-            highlightTime={(date, unit) => (unit === "day" && (date.getDay() === 0 || date.getDay() === 6) ? "ptd-weekend" : "")}
+            highlightTime={weekend}
             init={init}
           />
         </Willow>
