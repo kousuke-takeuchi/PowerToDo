@@ -20,6 +20,7 @@ import type { AppStateDto, Task, TaskPatch } from "../types/model";
 import { useMotionTiming } from "../motion";
 import { AppShell } from "../views/AppShell";
 import { ProjectView } from "../views/ProjectView";
+import { CalendarPane } from "../views/CalendarPane";
 import { DocsPane } from "../views/DocsPane";
 import { QuickAddDialog } from "../views/QuickAddDialog";
 import { SearchDialog } from "../views/SearchDialog";
@@ -42,7 +43,8 @@ import { useRefuseStrayFileDrops } from "./useFileDrop";
 import { TodayView } from "../views/TodayView";
 import { UpcomingView } from "../views/UpcomingView";
 import { useNowTime, useShellWidth, useToday } from "./hooks";
-import { useCalendarEvents } from "./useCalendarEvents";
+import { useCalendarEvents, useCalendarEventsBetween } from "./useCalendarEvents";
+import { monthOf, monthRange, projectEvents } from "./calendarTab";
 import { useCalendarAccounts } from "./useCalendarAccounts";
 import { calendarProblems, eventDays, eventsOn, type ShownEvent } from "./calendarEvents";
 import { Banners } from "./Banners";
@@ -252,11 +254,11 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   // Bottom-left notice (spec ④ §5, ② §6): completions in a row share one toast and 「元に戻す」 undoes each of them;
   // any other notice replaces it and carries its own action.
   const [notice, setNotice] = useState<Notice | null>(null);
-  // Project documents (spec 2026-11-28): the project that shows ドキュメント (and the section it is narrowed to).
+  // Project documents (spec 2026-11-28) and calendar (spec 2026-11-29): the pane under the header and its section.
   // Keyed by project, so switching project goes back to リスト.
-  const [docs, setDocs] = useState<{ project: string; section: string | null } | null>(null);
-  // An archived project is read-only: its documents are not offered (the switch is hidden too).
-  const docsOpen = docs !== null && docs.project === current && !archived;
+  const [pane, setPane] = useState<{ mode: "docs" | "calendar"; project: string; section: string | null } | null>(null);
+  // An archived project is read-only: neither documents nor the calendar is offered (the switch is hidden too).
+  const paneOpen = pane !== null && pane.project === current && !archived ? pane : null;
   const noteId = useRef(0);
   const noteAction = useRef<(() => void) | null>(null);
   const completed = useCallback((t: Task) => setNotice((s) => nextNotice(s, { done: completedOf(t) })), []);
@@ -428,6 +430,9 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
     onDataDirChanged: dataDirChanged,
     onDisplayNameChanged: (name) => setDisplayName(name || undefined),
   });
+  const [calMonth, setCalMonth] = useState(() => monthOf(today));
+  const calRange = monthRange(calMonth, settingsPanes.datetime.weekStart);
+  const monthCal = useCalendarEventsBetween(calRange.from, calRange.to, paneOpen?.mode === "calendar");
 
   // 読み込みに失敗したプロジェクトは未保存の変更を持たないので、確認なしで再試行する。
   const retryLoad = () =>
@@ -986,23 +991,56 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         calendarEvents={eventDays(cal.events, current).slice(0, 14).flatMap((day) => eventsOn(cal.events, day, current))}
         calendarNote={calendarProblems(cal.events).find((x) => x.project === current)?.text}
         readOnly={archived}
-        mode={docsOpen ? "docs" : "list"}
-        onMode={archived ? undefined : (m) => setDocs(m === "docs" ? { project: current, section: null } : null)}
-        onOpenSectionDocs={archived ? undefined : (section) => setDocs({ project: current, section })}
+        mode={paneOpen?.mode ?? "list"}
+        onMode={
+          archived
+            ? undefined
+            : (m) => {
+                if (m === "calendar") setCalMonth(monthOf(today));
+                setPane(m === "list" ? null : { mode: m, project: current, section: null });
+              }
+        }
+        onOpenSectionDocs={archived ? undefined : (section) => setPane({ mode: "docs", project: current, section })}
+        onOpenSectionCalendar={
+          archived
+            ? undefined
+            : (section) => {
+                setCalMonth(monthOf(today));
+                setPane({ mode: "calendar", project: current, section });
+              }
+        }
         onAddSectionApi={(open) => (addSectionApi.current = open)}
         weekStart={settingsPanes.datetime.weekStart}
         labelOrder={allLabels}
         projectOrder={summaries.map((s) => s.name)}
         onReorderLocked={reorderLocked}
       />
-      {docsOpen && (
+      {paneOpen?.mode === "docs" && (
         <DocsPane
           key={current}
           project={current}
-          section={docs.section}
-          onSection={(section) => setDocs({ project: current, section })}
+          section={paneOpen.section}
+          onSection={(section) => setPane({ mode: "docs", project: current, section })}
           sections={view.sections.map((x) => x.name)}
           onNotice={(text) => note(text, "閉じる", () => undefined)}
+        />
+      )}
+      {paneOpen?.mode === "calendar" && view && (
+        <CalendarPane
+          key={current}
+          project={current}
+          section={paneOpen.section}
+          onSection={(section) => setPane({ mode: "calendar", project: current, section })}
+          tasks={view.tasks}
+          events={projectEvents(monthCal.events, current)}
+          eventsNote={calendarProblems(monthCal.events).find((x) => x.project === current)?.text}
+          month={calMonth}
+          onMonth={setCalMonth}
+          today={today}
+          weekStart={settingsPanes.datetime.weekStart}
+          onOpenTask={(no) => openTaskAt(current, no)}
+          onToggleDone={(t, done) => void crossToggle(t, done)}
+          onPatch={(t, patch) => void patchTask(t, patch)}
         />
       )}
       </>
