@@ -16,10 +16,16 @@ use powertodo_core::sync::tls::install_crypto_provider;
 use powertodo_core::sync::webdav::{WebDavBackend, resolve_nas_url};
 use powertodo_core::sync::{RunOutcome, SyncEngine, SyncReason};
 
+use crate::auth::{AuthConfig, AuthState};
 use crate::config::Config;
 use crate::host::{HeadlessHost, save_dirty};
+use crate::oauth_http::{self, OAuthCtx};
 use crate::service::{Service, Store, SyncRequester};
 use crate::tools::PowerToDoTools;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 
@@ -219,6 +225,28 @@ pub async fn run(config: Config) -> Result<(), String> {
     };
     let service = Arc::new(Service::new(store, sync, config.author.clone()));
 
+    // A corrupt oauth.json stops the start here (the owner moves it aside; clients reconnect).
+    let mut allowed_hosts = loopback_hosts();
+    let auth = match (&config.public_url, &config.passphrase_hash) {
+        (Some(url), Some(hash)) => {
+            let base = url.as_str().trim_end_matches('/').to_string();
+            if let Some(host) = url.host_str() {
+                allowed_hosts.push(host.to_ascii_lowercase());
+            }
+            let auth_config = AuthConfig::new(format!("{base}/mcp"), base, hash.clone());
+            let state = AuthState::open(&config.state_dir, auth_config, || {
+                chrono::Utc::now().timestamp()
+            })
+            .map_err(|e| format!("OAuth の状態を開けません: {e:?}"))?;
+            eprintln!("oauth is on: /mcp needs a bearer token");
+            Some(Arc::new(Mutex::new(state)))
+        }
+        (Some(_), None) => {
+            return Err("POWERTODO_MCP_PUBLIC_URL needs POWERTODO_MCP_PASSPHRASE_HASH".into());
+        }
+        _ => None,
+    };
+
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .map_err(|e| format!("{} で待ち受けられません: {e}", config.listen))?;
@@ -226,7 +254,7 @@ pub async fn run(config: Config) -> Result<(), String> {
         "listening on {} (/mcp)",
         listener.local_addr().unwrap_or(config.listen)
     );
-    let served = axum::serve(listener, router(service))
+    let served = axum::serve(listener, router(service, auth, allowed_hosts))
         .with_graceful_shutdown(shutdown_signal())
         .await;
     eprintln!("shutting down");
@@ -249,17 +277,76 @@ async fn stop_sync(engine: &SyncEngine, sync_loop: tokio::task::JoinHandle<()>) 
     idle
 }
 
+/// The host names every mode accepts.
+pub fn loopback_hosts() -> Vec<String> {
+    ["localhost", "127.0.0.1", "::1"].map(String::from).to_vec()
+}
+
+/// The host name of a `Host` header value, lower-cased, without the port.
+fn host_name(value: &str) -> String {
+    let value = value.trim();
+    let name = if let Some(rest) = value.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        match value.rsplit_once(':') {
+            Some((h, port)) if !h.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => value,
+        }
+    };
+    name.to_ascii_lowercase()
+}
+
+/// Every route, both modes: a request for any other host name (such as a Funnel request when no
+/// public URL is set) is refused.
+async fn host_check(State(allowed): State<Arc<Vec<String>>>, req: Request, next: Next) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(host_name)
+        .or_else(|| req.uri().host().map(host_name));
+    if host.is_some_and(|h| allowed.iter().any(|a| a.eq_ignore_ascii_case(&h))) {
+        return next.run(req).await;
+    }
+    (
+        StatusCode::MISDIRECTED_REQUEST,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "このホスト名では受け付けません",
+    )
+        .into_response()
+}
+
 /// The HTTP surface: the MCP endpoint at `/mcp`. Stateless with plain JSON responses, so a
-/// client needs no session header.
-pub fn router(service: Arc<Service>) -> axum::Router {
+/// client needs no session header. With `auth`, `/mcp` needs a bearer token and the OAuth
+/// endpoints are served; without it there is neither (local use). `allowed_hosts` is checked
+/// on every route and handed to rmcp as well.
+pub fn router(
+    service: Arc<Service>,
+    auth: Option<Arc<Mutex<AuthState>>>,
+    allowed_hosts: Vec<String>,
+) -> axum::Router {
     let mcp = StreamableHttpService::new(
         move || Ok(PowerToDoTools::new(service.clone())),
         LocalSessionManager::default().into(),
         StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
-            .with_json_response(true),
+            .with_json_response(true)
+            .with_allowed_hosts(allowed_hosts.clone()),
     );
-    axum::Router::new().nest_service("/mcp", mcp)
+    let mut app = axum::Router::new().nest_service("/mcp", mcp);
+    if let Some(auth) = auth {
+        let ctx = OAuthCtx::new(auth);
+        app = app
+            .layer(middleware::from_fn_with_state(
+                ctx.clone(),
+                oauth_http::require_bearer,
+            ))
+            .merge(oauth_http::routes(ctx));
+    }
+    app.layer(middleware::from_fn_with_state(
+        Arc::new(allowed_hosts),
+        host_check,
+    ))
 }
 
 async fn shutdown_signal() {
@@ -299,6 +386,16 @@ mod tests {
         assert!(!is_loopback(&addr("0.0.0.0:8787")));
         assert!(!is_loopback(&addr("[::]:8787")));
         assert!(!is_loopback(&addr("192.168.1.10:8787")));
+    }
+
+    #[test]
+    fn host_names_lose_their_port_and_case() {
+        assert_eq!(host_name("127.0.0.1:8787"), "127.0.0.1");
+        assert_eq!(host_name("Mcp.Example.Test"), "mcp.example.test");
+        assert_eq!(host_name("mcp.example.test:443"), "mcp.example.test");
+        assert_eq!(host_name("[::1]:8787"), "::1");
+        assert_eq!(host_name("[::1]"), "::1");
+        assert_eq!(host_name("localhost:1"), "localhost");
     }
 
     #[test]
@@ -415,6 +512,8 @@ mod tests {
             listen: addr("0.0.0.0:0"),
             author: "Claude".into(),
             nas: None,
+            public_url: None,
+            passphrase_hash: None,
         };
         let e = run(config).await.unwrap_err();
         assert_eq!(

@@ -12,11 +12,57 @@
 | `POWERTODO_MCP_AUTHOR` | コメントなどの書き手の名前。既定は `Claude` |
 | `POWERTODO_NAS_URL`、`POWERTODO_NAS_USER`、`POWERTODO_NAS_PASSWORD` | NAS (WebDAV) の接続。3 つとも付けるか、3 つとも付けないか |
 | `POWERTODO_NAS_PROXY` | 任意。NAS へ出るプロキシ (例: `socks5h://127.0.0.1:1055`) |
+| `POWERTODO_MCP_PUBLIC_URL` | 任意。公開する https のアドレス (例: `https://<node>.<tailnet>.ts.net`)。パスは付けない。付けると OAuth が必須になる |
+| `POWERTODO_MCP_PASSPHRASE_HASH` | `POWERTODO_MCP_PUBLIC_URL` を付けるときは必須。合言葉の Argon2id ハッシュ |
 | `TZ` | 「今日」を決めるタイムゾーン |
 
-## ループバックだけ (計画 3 まで)
+## 認証と公開
 
-認証はまだ無い。計画 3 で認証を足すまで、待ち受けは `127.0.0.1` のままにする。`POWERTODO_MCP_LISTEN` を外向きのアドレスにしない。
+待ち受けは `127.0.0.1` のままにする。`POWERTODO_MCP_LISTEN` を外向きのアドレスにはできない (起動を止める)。外から使うときは、Tailscale Funnel が `https://<node>.<tailnet>.ts.net` をこのポートへ中継する。
+
+- `POWERTODO_MCP_PUBLIC_URL` を付けると、OAuth が必須になる。`/mcp` は `Authorization: Bearer <token>` が無いと 401 を返す。`POWERTODO_MCP_PASSPHRASE_HASH` が無いと起動しない。
+- 付けないとき (手元の開発) は、OAuth の経路も bearer の検査も無い。
+- どちらの場合も、`Host` (ポートを除く) が `localhost`、`127.0.0.1`、`::1`、公開アドレスのホスト名のどれでもない要求は 421 で断る。公開アドレスを付けていないときの Funnel 経由の要求は、ここで止まる。同じ一覧を rmcp の `allowed_hosts` にも渡している。
+- 合言葉のハッシュは、履歴に残らないシェルで作る。12 文字以上。
+
+```bash
+printf '%s\n' "$PASS" | powertodo-mcp hash-passphrase
+```
+
+出た文字列 (`$argon2id$...`) を `POWERTODO_MCP_PASSPHRASE_HASH` に入れる。
+
+### エンドポイント
+
+| 経路 | 内容 |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` (と `/mcp` を付けたもの) | 保護された資源の情報 |
+| `GET /.well-known/oauth-authorization-server` | 認可サーバーの情報 |
+| `POST /register` | クライアントの登録。リダイレクト先は Claude のものだけ。本文は 16 KiB まで |
+| `GET /authorize` | 合言葉の入力ページ |
+| `POST /authorize` | 合言葉を確かめ、`redirect_uri?code=…&state=…` へ 302 |
+| `POST /token` | コードとトークンの交換、更新 (更新のたびに新しい組に替わる) |
+| `/mcp` | bearer が要る。無いか違うと 401 と `WWW-Authenticate: Bearer resource_metadata="…"` |
+
+ログには `oauth register ok|err`、`oauth authorize ok|denied|locked`、`oauth token ok|err=<code>`、`mcp 401` だけが出る。トークン、コード、合言葉、クライアント名は出さない。
+
+### Claude にコネクタを足す
+
+1. Claude の Settings、Connectors を開き、「カスタムコネクタを追加」を選ぶ。
+2. URL に `https://<node>.<tailnet>.ts.net/mcp` を入れる。
+3. 合言葉のページが開くので、合言葉を入れて「許可する」を押す。
+
+### Duet で確かめる
+
+Duet に「今日のタスクは?」と聞いて、タスクの一覧が返るか見る。次に「明日 歯医者 を足して」と頼み、確認のあとにタスクが増えるか見る。
+
+### 使えなくする
+
+合言葉を変えてハッシュを作り直し、`POWERTODO_MCP_PASSPHRASE_HASH` を替えて再起動する。ハッシュが変わると、登録も更新トークンもすべて捨てられる。Claude 側は、コネクタをつなぎ直す。
+
+### 覚えておくこと
+
+- 合言葉のページの失敗は、全体でまとめて数える。続けて 5 回間違えると 15 分止まる。URL を知っている人が間違え続ければ、止めたままにできる。これは受け入れた折り合いで、再起動で解ける。
+- 状態フォルダの `oauth.json` が壊れていると、サーバーは起動しない。別の場所へ移してから起動し直す。すべてのクライアントがつなぎ直しになる。
 
 ## 動かす
 
@@ -74,7 +120,7 @@ npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --transport 
 
 ## 同期が止まったとき
 
-ログに同期が `suspect` で止まったと出たときは、ローカルのデータフォルダが消えたように見えている。サーバーは自分では直さない。NAS の内容から始め直すには、次の順に行う。ラズパイの Ansible の役割では、データフォルダは `/var/lib/powertodo-mcp/data`、状態フォルダは `/var/lib/powertodo-mcp/state` である。
+ログに同期が `suspect` で止まったと出たときは、ローカルのデータフォルダが消えたように見えている。サーバーは自分では直さない。NAS の内容から始め直すには、次の順に行う。ラズパイの Ansible のロールでは、データフォルダは `/var/lib/powertodo-mcp/data`、状態フォルダは `/var/lib/powertodo-mcp/state` である。
 
 1. サービスを止める。
 2. データフォルダ (`/var/lib/powertodo-mcp/data`) を別の場所へ移す。

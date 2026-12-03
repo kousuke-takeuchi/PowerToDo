@@ -219,6 +219,10 @@ impl AuthState {
         Ok(state)
     }
 
+    pub fn config(&self) -> &AuthConfig {
+        &self.config
+    }
+
     /// RFC 7591 dynamic registration of a public client.
     pub fn register(
         &mut self,

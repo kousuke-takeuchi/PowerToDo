@@ -1,6 +1,8 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use url::Url;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct NasConfig {
     pub url: String,
@@ -27,6 +29,10 @@ pub struct Config {
     pub listen: SocketAddr,
     pub author: String,
     pub nas: Option<NasConfig>,
+    /// The public https address (Tailscale Funnel). Setting it turns OAuth on for `/mcp`.
+    pub public_url: Option<Url>,
+    /// Argon2id PHC string of the owner's passphrase. Required with `public_url`.
+    pub passphrase_hash: Option<String>,
 }
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
@@ -36,7 +42,8 @@ impl Config {
     /// POWERTODO_MCP_DATA_DIR (required), POWERTODO_MCP_STATE_DIR (required),
     /// POWERTODO_MCP_LISTEN (default 127.0.0.1:8787), POWERTODO_MCP_AUTHOR (default "Claude"),
     /// POWERTODO_NAS_URL / POWERTODO_NAS_USER / POWERTODO_NAS_PASSWORD (all three or none),
-    /// POWERTODO_NAS_PROXY (optional, e.g. socks5h://127.0.0.1:1055).
+    /// POWERTODO_NAS_PROXY (optional, e.g. socks5h://127.0.0.1:1055),
+    /// POWERTODO_MCP_PUBLIC_URL (optional, https, no path) with POWERTODO_MCP_PASSPHRASE_HASH.
     pub fn from_env() -> Result<Config, String> {
         Config::from_vars(|k| std::env::var(k).ok())
     }
@@ -80,14 +87,50 @@ impl Config {
                 ));
             }
         };
+        let public_url = match get("POWERTODO_MCP_PUBLIC_URL") {
+            Some(text) => Some(parse_public_url(&text)?),
+            None => None,
+        };
+        let passphrase_hash = get("POWERTODO_MCP_PASSPHRASE_HASH").map(|h| h.trim().to_string());
+        if let Some(hash) = &passphrase_hash
+            && argon2::password_hash::phc::PasswordHash::new(hash).is_err()
+        {
+            return Err("POWERTODO_MCP_PASSPHRASE_HASH is not a PHC hash string; make it with `powertodo-mcp hash-passphrase`".into());
+        }
+        if public_url.is_some() && passphrase_hash.is_none() {
+            return Err(
+                "POWERTODO_MCP_PUBLIC_URL needs POWERTODO_MCP_PASSPHRASE_HASH (OAuth is required for a public address)".into(),
+            );
+        }
         Ok(Config {
             data_dir,
             state_dir,
             listen,
             author,
             nas,
+            public_url,
+            passphrase_hash,
         })
     }
+}
+
+/// https, a host, no path beyond `/`, no query, fragment or user info.
+fn parse_public_url(text: &str) -> Result<Url, String> {
+    let bad = |why: &str| format!("POWERTODO_MCP_PUBLIC_URL {why} ({text})");
+    let url = Url::parse(text.trim()).map_err(|e| bad(&format!("is not a URL: {e}")))?;
+    if url.scheme() != "https" {
+        return Err(bad("must be https"));
+    }
+    if url.host_str().is_none() {
+        return Err(bad("needs a host name"));
+    }
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err(bad("must not have a path, query or fragment"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(bad("must not have user info"));
+    }
+    Ok(url)
 }
 
 #[cfg(test)]
@@ -175,6 +218,38 @@ mod tests {
             cfg(&v).unwrap().nas.unwrap().proxy.as_deref(),
             Some("socks5h://127.0.0.1:1055")
         );
+    }
+
+    #[test]
+    fn public_url_needs_a_hash_and_must_be_a_bare_https_origin() {
+        let hash = crate::auth::hash_passphrase("a long enough passphrase").unwrap();
+        let with = |url: &str, hash: Option<&str>| {
+            let mut v = BASE.to_vec();
+            v.push(("POWERTODO_MCP_PUBLIC_URL", url));
+            if let Some(h) = hash {
+                v.push(("POWERTODO_MCP_PASSPHRASE_HASH", h));
+            }
+            cfg(&v)
+        };
+        let c = with("https://mcp.example.test", Some(&hash)).unwrap();
+        assert_eq!(c.public_url.unwrap().host_str(), Some("mcp.example.test"));
+        assert_eq!(c.passphrase_hash.as_deref(), Some(hash.as_str()));
+        assert!(with("https://mcp.example.test/", Some(&hash)).is_ok());
+        let e = with("https://mcp.example.test", None).unwrap_err();
+        assert!(e.contains("POWERTODO_MCP_PASSPHRASE_HASH"), "{e}");
+        for bad in [
+            "http://mcp.example.test",
+            "https://mcp.example.test/mcp",
+            "https://mcp.example.test/?x=1",
+            "https://u@mcp.example.test",
+            "nonsense",
+        ] {
+            let e = with(bad, Some(&hash)).unwrap_err();
+            assert!(e.contains("POWERTODO_MCP_PUBLIC_URL"), "{bad}: {e}");
+        }
+        let e = with("https://mcp.example.test", Some("plain")).unwrap_err();
+        assert!(e.contains("PHC"), "{e}");
+        assert_eq!(cfg(&BASE).unwrap().public_url, None);
     }
 
     #[test]
