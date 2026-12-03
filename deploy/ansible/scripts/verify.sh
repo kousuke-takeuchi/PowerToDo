@@ -13,9 +13,13 @@ d = json.load(sys.stdin)
 h = d["powertodo_mcp"]["hosts"][0]
 v = d["_meta"]["hostvars"][h]
 print(v["mcp_public_host"])
-print(v.get("mcp_listen", "127.0.0.1:8787"))')
+print(v.get("mcp_listen", "127.0.0.1:8787"))
+print(v.get("funnel_port", 443))')
 public_host=$(sed -n 1p <<<"$vars")
 listen=$(sed -n 2p <<<"$vars")
+funnel_port=$(sed -n 3p <<<"$vars")
+public_url="https://${public_host}"
+[ "$funnel_port" = 443 ] || public_url="${public_url}:${funnel_port}"
 
 run() { ansible powertodo_mcp -i "$inv" ${vault[@]+"${vault[@]}"} -b -m command -a "$1"; }
 fail=0
@@ -29,7 +33,7 @@ check() { # <title> <expected text> <command>
 check "service is active" "active" "systemctl is-active powertodo-mcp"
 check "/mcp without a token is refused" "401" \
   "curl -s -o /dev/null -w %{http_code} -H 'Host: 127.0.0.1' http://${listen}/mcp -X POST"
-check "protected resource metadata" "https://${public_host}" \
+check "protected resource metadata" "${public_url}" \
   "curl -s http://${listen}/.well-known/oauth-protected-resource -H 'Host: ${public_host}'"
 check "funnel mapping" "${public_host}" "tailscale funnel status"
 echo "== recent log"

@@ -13,3 +13,4 @@ mcp_passphrase_hash: "{{ vault_mcp_passphrase_hash }}"
 mcp_nas_url: "{{ vault_nas_url | default('') }}"
 mcp_nas_user: "{{ vault_nas_user | default('') }}"
 mcp_nas_password: "{{ vault_nas_password | default('') }}"
+funnel_port: 443
