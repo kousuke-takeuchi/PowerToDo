@@ -24,15 +24,27 @@ impl SyncRequester for NoSync {
 }
 
 struct Server {
-    _tmp: tempfile::TempDir,
+    _tmp: Option<tempfile::TempDir>,
     base: String,
     http: reqwest::Client,
     host: &'static str,
 }
 
 async fn start(public: bool) -> Server {
-    powertodo_core::sync::tls::install_crypto_provider();
     let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    start_in(Some(tmp), root, "data", PASSPHRASE, public).await
+}
+
+/// `root` holds the data and state folders; `hash_of` is the passphrase the stored hash is for.
+async fn start_in(
+    tmp: Option<tempfile::TempDir>,
+    root: std::path::PathBuf,
+    data: &str,
+    hash_of: &str,
+    public: bool,
+) -> Server {
+    powertodo_core::sync::tls::install_crypto_provider();
     let today = || NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
     let now = || {
         FixedOffset::east_opt(9 * 3600)
@@ -41,7 +53,7 @@ async fn start(public: bool) -> Server {
             .unwrap()
     };
     let clock = move || now().naive_local();
-    let mut s = ProjectStore::open(Paths::new(tmp.path().join("data")), clock, true).unwrap();
+    let mut s = ProjectStore::open(Paths::new(root.join(data)), clock, true).unwrap();
     s.create_project("仕事", "#3b82f6").unwrap();
     let store: Store = Arc::new(Mutex::new(Some(s)));
     let svc =
@@ -52,9 +64,9 @@ async fn start(public: bool) -> Server {
         let cfg = AuthConfig::new(
             format!("{PUBLIC}/mcp"),
             PUBLIC.into(),
-            hash_passphrase(PASSPHRASE).unwrap(),
+            hash_passphrase(hash_of).unwrap(),
         );
-        let state = AuthState::open(&tmp.path().join("state"), cfg, || {
+        let state = AuthState::open(&root.join("state"), cfg, || {
             chrono::Utc::now().timestamp()
         })
         .unwrap();
@@ -317,6 +329,7 @@ async fn authorize_page_and_passphrase() {
         "{html}"
     );
     assert!(html.contains("viewport"));
+    assert!(html.contains("許可すると claude.ai に戻ります"), "{html}");
     // Values are escaped: state `st<1>` must not appear raw.
     assert!(
         html.contains("st&lt;1&gt;") && !html.contains("st<1>"),
@@ -475,6 +488,45 @@ async fn token_flow_tools_and_refresh_rotation() {
     assert_eq!(
         res.json::<Value>().await.unwrap(),
         json!({"error": "unsupported_grant_type"})
+    );
+}
+
+#[tokio::test]
+async fn a_refresh_token_that_no_longer_works_is_invalid_grant() {
+    let s = start(true).await;
+    let (cid, tokens) = s.sign_in().await;
+    let refresh = tokens["refresh_token"].as_str().unwrap().to_string();
+
+    // Reopen the same state with another passphrase hash: every client and token is gone.
+    let root = s._tmp.as_ref().unwrap().path().to_path_buf();
+    let t = start_in(None, root, "data2", "another passphrase", true).await;
+    let res = t
+        .token(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", &cid),
+            ("refresh_token", &refresh),
+        ])
+        .await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(
+        res.json::<Value>().await.unwrap(),
+        json!({"error": "invalid_grant"})
+    );
+
+    // On the code exchange an unknown client is invalid_client with 401.
+    let res = t
+        .token(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", &cid),
+            ("code", "x"),
+            ("redirect_uri", CLAUDE_CALLBACK),
+            ("code_verifier", VERIFIER),
+        ])
+        .await;
+    assert_eq!(res.status(), 401);
+    assert_eq!(
+        res.json::<Value>().await.unwrap(),
+        json!({"error": "invalid_client"})
     );
 }
 

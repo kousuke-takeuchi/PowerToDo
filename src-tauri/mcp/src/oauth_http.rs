@@ -280,10 +280,15 @@ fn form_page(status: StatusCode, q: &AuthorizeRequest, message: Option<&str>) ->
     let msg = message
         .map(|m| format!("<p class=\"msg\">{}</p>", escape_html(m)))
         .unwrap_or_default();
+    let back = Url::parse(&q.redirect_uri)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .map(|h| format!("<p>許可すると {} に戻ります</p>", escape_html(&h)))
+        .unwrap_or_default();
     html_response(
         status,
         format!(
-            "<h1>PowerToDo へのアクセスを許可しますか</h1>{msg}\
+            "<h1>PowerToDo へのアクセスを許可しますか</h1>{back}{msg}\
 <form method=\"post\" action=\"/authorize\">{hidden}\
 <label for=\"passphrase\">合言葉</label>\
 <input id=\"passphrase\" type=\"password\" name=\"passphrase\" autocomplete=\"current-password\" required autofocus>\
@@ -394,6 +399,7 @@ async fn token(
     };
     let get = |k: &str| m.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let resource = get("resource");
+    let is_refresh = get("grant_type") == Some("refresh_token");
     let result = match get("grant_type") {
         Some("authorization_code") => {
             let (Some(client_id), Some(code), Some(redirect_uri), Some(verifier)) = (
@@ -432,7 +438,12 @@ async fn token(
         Err(AuthError::UnsupportedGrantType) => {
             fail(StatusCode::BAD_REQUEST, "unsupported_grant_type")
         }
-        Err(AuthError::InvalidClient) => fail(StatusCode::BAD_REQUEST, "invalid_client"),
+        // A refresh token that no longer works (client gone, passphrase changed, wrong
+        // resource) must read as invalid_grant so that the client signs in again.
+        Err(AuthError::InvalidClient | AuthError::InvalidRequest(_)) if is_refresh => {
+            fail(StatusCode::BAD_REQUEST, "invalid_grant")
+        }
+        Err(AuthError::InvalidClient) => fail(StatusCode::UNAUTHORIZED, "invalid_client"),
         Err(AuthError::Io(_)) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
         Err(_) => fail(StatusCode::BAD_REQUEST, "invalid_request"),
     }

@@ -252,6 +252,8 @@ mod tests {
         assert_eq!(c.public_url.unwrap().host_str(), Some("mcp.example.test"));
         assert_eq!(c.passphrase_hash.as_deref(), Some(hash.as_str()));
         assert!(with("https://mcp.example.test/", Some(&hash)).is_ok());
+        let c = with("https://mcp.example.test:8443", Some(&hash)).unwrap();
+        assert_eq!(c.public_url.unwrap().port(), Some(8443));
         let e = with("https://mcp.example.test", None).unwrap_err();
         assert!(e.contains("POWERTODO_MCP_PASSPHRASE_HASH"), "{e}");
         for bad in [
