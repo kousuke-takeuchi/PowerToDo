@@ -1214,8 +1214,6 @@ fn start_watching(app: &AppHandle, state: &AppState) {
     *state.watch_error.lock().unwrap_or_else(|e| e.into_inner()) = error;
 }
 
-// ---- quick add ----
-
 // ---- commands: app and data folder ----
 
 #[tauri::command]
