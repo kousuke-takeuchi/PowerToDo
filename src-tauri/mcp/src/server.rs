@@ -39,21 +39,46 @@ pub enum MirrorMark {
 
 const MIRROR_MARK_FILE: &str = "initial-mirror";
 
+/// The data folder as the marker records it: canonical when it can be, else as given.
+fn marker_path(data_dir: &Path) -> String {
+    std::fs::canonicalize(data_dir)
+        .unwrap_or_else(|_| data_dir.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
 impl MirrorMark {
-    pub fn read(state_dir: &Path) -> MirrorMark {
-        match std::fs::read_to_string(state_dir.join(MIRROR_MARK_FILE)) {
-            Ok(t) if t.trim() == "done" => MirrorMark::Done,
-            Ok(_) => MirrorMark::Pending,
-            Err(_) => MirrorMark::Absent,
+    /// Reads the marker for `data_dir`. The file has two lines: the state (`pending` or
+    /// `done`), then the canonical data folder it was written for. A marker for another folder
+    /// counts as absent. An old one-line marker counts as being for this folder.
+    pub fn read(state_dir: &Path, data_dir: &Path) -> MirrorMark {
+        let Ok(text) = std::fs::read_to_string(state_dir.join(MIRROR_MARK_FILE)) else {
+            return MirrorMark::Absent;
+        };
+        let mut lines = text.lines();
+        let state = lines.next().unwrap_or("").trim();
+        if let Some(path) = lines.next().map(str::trim)
+            && !path.is_empty()
+            && path != marker_path(data_dir)
+        {
+            return MirrorMark::Absent;
+        }
+        if state == "done" {
+            MirrorMark::Done
+        } else {
+            MirrorMark::Pending
         }
     }
 
-    pub fn write(state_dir: &Path, mark: MirrorMark) -> std::io::Result<()> {
-        let text = match mark {
+    pub fn write(state_dir: &Path, data_dir: &Path, mark: MirrorMark) -> std::io::Result<()> {
+        let state = match mark {
             MirrorMark::Done => "done",
             _ => "pending",
         };
-        std::fs::write(state_dir.join(MIRROR_MARK_FILE), text)
+        std::fs::write(
+            state_dir.join(MIRROR_MARK_FILE),
+            format!("{state}\n{}\n", marker_path(data_dir)),
+        )
     }
 }
 
@@ -155,10 +180,10 @@ pub async fn run(config: Config) -> Result<(), String> {
             // The engine runs nothing without a target, so the target is set first; the run
             // that `set_backend` asks for waits for the loop, which starts after the mirror.
             engine.set_backend(Some(Arc::new(backend)), BackendKind::Nas, &nas.url);
-            let mark = MirrorMark::read(&config.state_dir);
+            let mark = MirrorMark::read(&config.state_dir, &config.data_dir);
             if needs_initial_mirror(had_xlsx, true, mark) {
                 eprintln!("data folder is fresh: importing the NAS contents");
-                MirrorMark::write(&config.state_dir, MirrorMark::Pending)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Pending)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
                 let report = engine
                     .run_mirror(host.as_ref(), PlanMode::MirrorRemote)
@@ -176,11 +201,11 @@ pub async fn run(config: Config) -> Result<(), String> {
                         report.failed.len()
                     ));
                 }
-                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Done)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
             } else if mark == MirrorMark::Absent {
                 // The folder already had data when the NAS was first set: never import over it.
-                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Done)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
             }
             sync_loop = Some(tokio::spawn(engine.clone().run_loop(host.clone())));
@@ -280,11 +305,54 @@ mod tests {
     #[test]
     fn the_mirror_marker_lives_in_the_state_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Absent);
-        MirrorMark::write(tmp.path(), MirrorMark::Pending).unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Pending);
-        MirrorMark::write(tmp.path(), MirrorMark::Done).unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Done);
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Absent);
+        MirrorMark::write(tmp.path(), &data, MirrorMark::Pending).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Pending);
+        MirrorMark::write(tmp.path(), &data, MirrorMark::Done).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Done);
+        // Two lines: the state, then the canonical data folder.
+        let text = std::fs::read_to_string(tmp.path().join("initial-mirror")).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("done"));
+        assert_eq!(
+            lines.next().map(Path::new),
+            Some(std::fs::canonicalize(&data).unwrap().as_path())
+        );
+    }
+
+    #[test]
+    fn a_marker_for_another_folder_counts_as_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        // Pending for another folder, the current folder has data: no copy, then done.
+        MirrorMark::write(tmp.path(), &old, MirrorMark::Pending).unwrap();
+        let mark = MirrorMark::read(tmp.path(), &new);
+        assert_eq!(mark, MirrorMark::Absent);
+        assert!(!needs_initial_mirror(true, true, mark));
+        MirrorMark::write(tmp.path(), &new, MirrorMark::Done).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &new), MirrorMark::Done);
+        // Done for another folder, the current folder is empty: copy.
+        MirrorMark::write(tmp.path(), &old, MirrorMark::Done).unwrap();
+        let mark = MirrorMark::read(tmp.path(), &new);
+        assert_eq!(mark, MirrorMark::Absent);
+        assert!(needs_initial_mirror(false, true, mark));
+    }
+
+    #[test]
+    fn an_old_one_line_marker_is_for_the_current_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(tmp.path().join("initial-mirror"), "done").unwrap();
+        let mark = MirrorMark::read(tmp.path(), &data);
+        assert_eq!(mark, MirrorMark::Done);
+        assert!(!needs_initial_mirror(false, true, mark));
+        std::fs::write(tmp.path().join("initial-mirror"), "pending").unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Pending);
     }
 
     #[test]
