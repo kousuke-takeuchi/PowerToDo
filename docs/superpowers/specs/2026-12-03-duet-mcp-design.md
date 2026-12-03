@@ -1,4 +1,4 @@
-# Claude Duet から PowerToDo を使う (2026-12-03 設計、未承認)
+# Claude Duet から PowerToDo を使う (2026-12-03 設計、2026-12-03 承認)
 
 Claude Duet (Anthropic の、先に知らせてくる代理の AI。2026-10-21 に研究プレビュー) が、PowerToDo のタスクとドキュメントを読み書きできるようにする。Duet は Claude のアカウントにつないだコネクタを使うので、PowerToDo の **リモート MCP サーバー** を作り、Claude の「カスタムコネクタ」として足す。
 
