@@ -62,13 +62,16 @@ jobs:
           workspaces: src-tauri
       - run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
       - run: cargo build --manifest-path src-tauri/Cargo.toml
-      # powertodo-core must stay free of Tauri, keychain and ObjC crates (the Duet MCP server builds on it).
-      - name: Guard the core crate's dependencies
+      # powertodo-core and powertodo-mcp must stay free of Tauri, keychain and ObjC crates (the Duet MCP server builds on it).
+      - name: Guard the core and mcp crates' dependencies
         if: runner.os == 'Linux'
         run: scripts/check-core-deps.sh
       - name: Build the core crate alone
         if: runner.os == 'Linux'
         run: cargo build --manifest-path src-tauri/Cargo.toml -p powertodo-core
+      - name: Build the MCP server alone
+        if: runner.os == 'Linux'
+        run: cargo build --manifest-path src-tauri/Cargo.toml -p powertodo-mcp
       # The iOS target must keep compiling (desktop-only code sits behind cfg(desktop)).
       - name: Add the iOS target
         if: runner.os == 'macOS'

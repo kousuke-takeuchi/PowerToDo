@@ -10,6 +10,7 @@ pub mod labels;
 pub mod paths;
 pub mod project_book;
 pub mod project_store;
+pub mod quick_add;
 pub mod style;
 pub mod view_options;
 pub mod watcher;

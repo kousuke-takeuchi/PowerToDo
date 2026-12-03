@@ -7,6 +7,7 @@
 | 文書 | 内容 |
 |---|---|
 | [構成](architecture.md) | Rust と画面の分け方、保存と同期の流れ、よくある変更の手順 |
+| [Duet MCP サーバー](duet-mcp.md) | Claude Duet 用の MCP サーバー `powertodo-mcp` の設定、動かし方、ツール |
 | [データ](data-model.md) | xlsx の列、共通ファイル、コメントと添付の記録、端末ごとのファイル |
 | [技術](tech-stack.md) | 使うライブラリと、その役割 |
 | [リリース](release.md) | 配布物の作り方、署名鍵、Google の OAuth クライアント、Tailscale のサイドカー |

@@ -1,0 +1,34 @@
+[package]
+name = "powertodo-mcp"
+version = "0.1.0"
+edition = "2024"
+description = "PowerToDo's headless MCP server (Duet)"
+publish = false
+
+[lib]
+name = "powertodo_mcp"
+
+[[bin]]
+name = "powertodo-mcp"
+path = "src/main.rs"
+
+[dependencies]
+# Keep versions in step with powertodo-core's Cargo.toml.
+powertodo-core = { path = "../core" }
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Newest 1.x published on or before 2026-11-19 (1.2.3, 2026-10-12).
+schemars = "=1.2.3"
+# Same release as powertodo-core resolves to (1.53.3, 2026-10-13; the newest 1.x on or before 2026-11-19 is 1.54.1).
+tokio = { version = "=1.53.3", features = ["rt-multi-thread", "macros", "net", "signal"] }
+
+# Newest 0.8.x on or before 2026-11-19 (0.8.9, 2026-04-14).
+axum = "=0.8.9"
+# rmcp-macros 3.12.x was published after the 2026-11-19 cut-off; keep it at rmcp's own release.
+rmcp-macros = "=3.11.0"
+rmcp = { version = "=3.11.0", features = ["server", "macros", "transport-streamable-http-server"] }
+
+[dev-dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tempfile = "3"

@@ -6,7 +6,9 @@
 
 ## Rust (`src-tauri/src/`)
 
-`domain/`、`store/`、`error.rs`、および `sync/` のうちエンジン、合わせ、ベース、状態、TLS、WebDAV の部分は、Tauri に依存しない crate `powertodo-core` として `src-tauri/core/src/` にある。アプリの `sync/` には Google Drive、OAuth、キーチェーン、Tailscale が残る。ワークスペースは `src-tauri/Cargo.toml` の `members = [".", "core"]` で、`src-tauri/plugins/ios` はパス依存として暗黙にワークスペースへ入る。`scripts/check-core-deps.sh` が、core が Tauri、キーチェーン、ObjC の crate に依存しないことを確かめる。
+`domain/`、`store/`、`error.rs`、および `sync/` のうちエンジン、合わせ、ベース、状態、TLS、WebDAV の部分は、Tauri に依存しない crate `powertodo-core` として `src-tauri/core/src/` にある。アプリの `sync/` には Google Drive、OAuth、キーチェーン、Tailscale が残る。ワークスペースは `src-tauri/Cargo.toml` の `members = [".", "core", "mcp"]` で、`src-tauri/plugins/ios` はパス依存として暗黙にワークスペースへ入る。`scripts/check-core-deps.sh` が、core と mcp が Tauri、キーチェーン、ObjC の crate に依存しないことを確かめる。
+
+`src-tauri/mcp/` は、Claude Duet 用の MCP サーバー `powertodo-mcp` である。core だけを使い (Tauri は使わない)、データフォルダの xlsx を読み書きして、NAS と同期する。Linux (arm64) の単体のバイナリとして動かす。使い方は [Duet MCP サーバー](duet-mcp.md)。
 
 | モジュール | すること |
 |---|---|

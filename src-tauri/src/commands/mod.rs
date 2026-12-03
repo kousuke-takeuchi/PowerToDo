@@ -23,7 +23,10 @@ use tauri_plugin_notification::{NotificationExt, PermissionState};
 
 use crate::domain::model::{INBOX, Placement, Position, TaskInput, TaskPatch};
 use crate::domain::model::serde_time;
-use crate::domain::quick_add::{QuickAddResult, parse, parse_schedule};
+use crate::domain::quick_add::{QuickAddResult, parse_schedule};
+pub use powertodo_core::store::quick_add::{
+    QuickAddOutcome, QuickAddPlace, parse_quick_add_in, quick_add_in, quick_add_into,
+};
 use crate::domain::recurrence;
 use crate::domain::recurrence_words;
 use crate::domain::reminders;
@@ -354,15 +357,6 @@ pub struct AppStateDto {
     pub tray_error: Option<String>,
     /// The screen to open first (this device's `settings.json`); decided with the first paint.
     pub start_view: StartView,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickAddOutcome {
-    pub parsed: QuickAddResult,
-    pub view: ProjectView,
-    /// Number of the task just added (new numbers are above every existing one, so it is the highest in `view`).
-    pub no: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1218,96 +1212,6 @@ fn start_watching(app: &AppHandle, state: &AppState) {
     });
     *state.watcher.lock().unwrap_or_else(|e| e.into_inner()) = watcher;
     *state.watch_error.lock().unwrap_or_else(|e| e.into_inner()) = error;
-}
-
-// ---- quick add ----
-
-pub fn parse_quick_add_in(store: &ProjectStore, text: &str, today: NaiveDate) -> QuickAddResult {
-    let projects: Vec<String> = store
-        .summaries()
-        .into_iter()
-        .filter(|p| !p.archived)
-        .map(|p| p.name)
-        .collect();
-    let labels: Vec<String> = store.labels().into_iter().map(|l| l.name).collect();
-    let mut parsed = parse(text, today, &projects, &labels);
-    // A recurrence without a date starts on its first occurrence on or after today. An
-    // unreadable rule (or one that has no occurrence) leaves the date empty.
-    if parsed.due.is_none()
-        && let Some(rrule) = &parsed.rrule
-    {
-        parsed.due = recurrence::first_on_or_after(rrule, today, parsed.due_time)
-            .ok()
-            .flatten();
-    }
-    parsed
-}
-
-pub fn quick_add_in(
-    store: &mut ProjectStore,
-    text: &str,
-    default_project: &str,
-    today: NaiveDate,
-) -> AppResult<QuickAddOutcome> {
-    quick_add_into(
-        store,
-        text,
-        default_project,
-        QuickAddPlace::default(),
-        today,
-    )
-}
-
-/// Where in the default project a quick add lands (the iPhone's 「タスクを追加」 under a section,
-/// 「サブタスクを追加」 under a parent). The syntax has no section, so it comes from the screen.
-#[derive(Debug, Default, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickAddPlace {
-    #[serde(default)]
-    pub section: Option<String>,
-    #[serde(default)]
-    pub parent_no: Option<u32>,
-}
-
-/// `place` applies only when the task lands in `default_project` (a `#project` elsewhere drops it).
-pub fn quick_add_into(
-    store: &mut ProjectStore,
-    text: &str,
-    default_project: &str,
-    place: QuickAddPlace,
-    today: NaiveDate,
-) -> AppResult<QuickAddOutcome> {
-    let parsed = parse_quick_add_in(store, text, today);
-    // An archived project takes no new tasks: the inbox stands in for it.
-    let default_project = if store.is_archived(default_project) {
-        INBOX
-    } else {
-        default_project
-    };
-    let project = parsed
-        .project
-        .clone()
-        .unwrap_or_else(|| default_project.to_string());
-    let place = if project == default_project {
-        place
-    } else {
-        QuickAddPlace::default()
-    };
-    let input = TaskInput {
-        title: parsed.title.clone(),
-        section: place.section,
-        priority: parsed.priority,
-        due: parsed.due,
-        due_time: parsed.due_time,
-        note: None,
-        labels: parsed.labels.clone(),
-        parent_no: place.parent_no,
-        rrule: parsed.rrule.clone(),
-        reminders: Vec::new(),
-    };
-    let view = store.add_task(&project, input)?;
-    let no = view.tasks.iter().map(|t| t.no).max().unwrap_or(0);
-    Ok(QuickAddOutcome { parsed, view, no })
 }
 
 // ---- commands: app and data folder ----
@@ -2617,96 +2521,6 @@ mod tests {
     }
 
     #[test]
-    fn quick_add_skips_archived_projects() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = open_store(tmp.path());
-        store.create_project("古い", "c").unwrap();
-        store.set_project_archived("古い", true).unwrap();
-        // Not a candidate for "#古い", and the default falls back to the inbox.
-        let parsed = parse_quick_add_in(&store, "x #古い", d("2026-10-14"));
-        assert_eq!(parsed.project, None);
-        let out = quick_add_in(&mut store, "y", "古い", d("2026-10-14")).unwrap();
-        assert_eq!(out.view.project.name, INBOX);
-    }
-
-    #[test]
-    fn quick_add_into_a_section_or_under_a_parent() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = open_store(tmp.path());
-        store.create_project("買い物", "c").unwrap();
-        store.add_section("買い物", "今週").unwrap();
-        let place = |section: Option<&str>, parent_no| QuickAddPlace {
-            section: section.map(str::to_string),
-            parent_no,
-        };
-        let out = quick_add_into(
-            &mut store,
-            "牛乳 p2",
-            "買い物",
-            place(Some("今週"), None),
-            d("2026-10-14"),
-        )
-        .unwrap();
-        let milk = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
-        assert_eq!(milk.category.as_deref(), Some("今週"));
-        assert_eq!(
-            milk.priority,
-            crate::domain::model::Priority::try_from(2).unwrap()
-        );
-        // Under a parent: a subtask in the parent's section.
-        let out = quick_add_into(
-            &mut store,
-            "低脂肪",
-            "買い物",
-            place(None, Some(milk.no)),
-            d("2026-10-14"),
-        )
-        .unwrap();
-        let sub = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
-        assert_eq!(sub.parent_no, Some(milk.no));
-        assert_eq!(sub.category.as_deref(), Some("今週"));
-        // A #project elsewhere ignores the place.
-        let out = quick_add_into(
-            &mut store,
-            "封筒 #受信トレイ",
-            "買い物",
-            place(Some("今週"), Some(milk.no)),
-            d("2026-10-14"),
-        )
-        .unwrap();
-        assert_eq!(out.view.project.name, INBOX);
-        let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
-        assert_eq!((t.category.as_deref(), t.parent_no), (None, None));
-    }
-
-    #[test]
-    fn quick_add_with_a_recurrence_starts_on_the_first_occurrence() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = open_store(tmp.path());
-        // 2026-10-14 is a Wednesday: the next Tuesday is 10-20.
-        let out =
-            quick_add_in(&mut store, "ゴミ出し 毎週火曜 8:00", INBOX, d("2026-10-14")).unwrap();
-        assert_eq!(out.parsed.due, Some(d("2026-10-20")));
-        let t = &out.view.tasks[0];
-        assert_eq!(t.title, "ゴミ出し");
-        assert_eq!(t.due, Some(d("2026-10-20")));
-        assert_eq!(t.rrule.as_deref(), Some("FREQ=WEEKLY;BYDAY=TU"));
-        assert_eq!(t.rrule_label.as_deref(), Some("毎週火曜"));
-        // When today matches, the first occurrence is today.
-        let out = quick_add_in(&mut store, "朝会 毎週火曜", INBOX, d("2026-10-13")).unwrap();
-        assert_eq!(out.parsed.due, Some(d("2026-10-13")));
-        // Rules without a weekday / day anchor start today.
-        let out = quick_add_in(&mut store, "週報 毎週", INBOX, d("2026-10-14")).unwrap();
-        assert_eq!(out.parsed.due, Some(d("2026-10-14")));
-        let out = quick_add_in(&mut store, "家賃 毎月", INBOX, d("2026-10-14")).unwrap();
-        assert_eq!(out.parsed.due, Some(d("2026-10-14")));
-        // An explicit date wins over the first occurrence.
-        let out = quick_add_in(&mut store, "x 毎週火曜 明日", INBOX, d("2026-10-14")).unwrap();
-        assert_eq!(out.parsed.due, Some(d("2026-10-15")));
-        assert_eq!(out.parsed.rrule.as_deref(), Some("FREQ=WEEKLY;BYDAY=TU"));
-    }
-
-    #[test]
     fn settings_dto_carries_the_phase3_settings() {
         let tmp = tempfile::tempdir().unwrap();
         let store = open_store(tmp.path());
@@ -2717,52 +2531,6 @@ mod tests {
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["notifyTime"], "09:00");
         assert_eq!(json["defaultReminder"], "-0m");
-    }
-
-    #[test]
-    fn quick_add_uses_default_project_unless_hash_names_one() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = open_store(tmp.path());
-        store.create_project("仕事", "var(--c1)").unwrap();
-
-        let out = quick_add_in(&mut store, "牛乳を買う 明日", "仕事", d("2026-10-14")).unwrap();
-        assert_eq!(out.view.project.name, "仕事");
-        assert_eq!(out.view.tasks.len(), 1);
-        assert_eq!(out.view.tasks[0].title, "牛乳を買う");
-        assert_eq!(out.view.tasks[0].due, Some(d("2026-10-15")));
-        assert_eq!(out.no, out.view.tasks[0].no);
-
-        // The returned no is the task just added, not an older one.
-        let out = quick_add_in(&mut store, "二つ目", "仕事", d("2026-10-14")).unwrap();
-        assert_eq!(
-            out.view
-                .tasks
-                .iter()
-                .find(|t| t.no == out.no)
-                .unwrap()
-                .title,
-            "二つ目"
-        );
-
-        let out = quick_add_in(&mut store, "資料 #受信トレイ p1", "仕事", d("2026-10-14")).unwrap();
-        assert_eq!(out.view.project.name, "受信トレイ");
-        assert_eq!(out.parsed.project.as_deref(), Some("受信トレイ"));
-        assert_eq!(out.view.tasks[0].priority.0, 1);
-
-        // An unknown #name stays in the title and goes to the default project.
-        let out = quick_add_in(&mut store, "メモ #nothing", "仕事", d("2026-10-14")).unwrap();
-        assert_eq!(out.view.project.name, "仕事");
-        assert!(out.view.tasks.iter().any(|t| t.title == "メモ #nothing"));
-    }
-
-    #[test]
-    fn quick_add_rejects_unknown_default_project_and_empty_title() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = open_store(tmp.path());
-        let err = quick_add_in(&mut store, "x", "nope", d("2026-10-14")).unwrap_err();
-        assert!(matches!(err, AppError::NotFound { .. }));
-        let err = quick_add_in(&mut store, "  ", INBOX, d("2026-10-14")).unwrap_err();
-        assert!(matches!(err, AppError::Invalid { .. }));
     }
 
     #[test]
