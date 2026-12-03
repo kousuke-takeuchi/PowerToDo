@@ -15,7 +15,7 @@ use unicode_normalization::UnicodeNormalization;
 use url::{Host, Url};
 
 use super::backend::{BackendError, BoxFut, RemoteFile, StorageBackend};
-use super::tailnet::ResolveError;
+use super::resolve::ResolveError;
 use super::tls::install_crypto_provider;
 use crate::store::project_store::archive_file_name;
 

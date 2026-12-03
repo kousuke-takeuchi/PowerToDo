@@ -3372,7 +3372,6 @@ version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
- "calamine",
  "chrono",
  "keyring",
  "keyring-core",
@@ -3381,12 +3380,9 @@ dependencies = [
  "objc2-foundation",
  "percent-encoding",
  "powertodo-core",
- "quick-xml 0.42.0",
  "rand",
  "reqwest",
  "rrule",
- "rust_xlsxwriter",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3404,7 +3400,6 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
- "unicode-normalization",
  "url",
  "wiremock",
 ]
@@ -3413,12 +3408,26 @@ dependencies = [
 name = "powertodo-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "calamine",
  "chrono",
+ "notify",
+ "percent-encoding",
+ "quick-xml 0.42.0",
+ "rand",
+ "reqwest",
  "rrule",
+ "rust_xlsxwriter",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "unicode-normalization",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

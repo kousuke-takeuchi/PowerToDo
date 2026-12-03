@@ -350,7 +350,7 @@ fn free_archive_path(dir: &Path, stem: &str, tag: &str) -> PathBuf {
 
 /// The `n`th candidate name in an archive folder (local or on the NAS): `<stem> (<tag>).xlsx`,
 /// then `<stem> (<tag>-2).xlsx`, `-3`, ….
-pub(crate) fn archive_file_name(stem: &str, tag: &str, n: u32) -> String {
+pub fn archive_file_name(stem: &str, tag: &str, n: u32) -> String {
     if n <= 1 {
         format!("{stem} ({tag}).xlsx")
     } else {

@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize, Serializer};
 
+pub use crate::sync::resolve::ResolveError;
+
 /// Pause before a crashed sidecar is started again.
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 /// Unexpected exits tolerated in a row; the next one makes the state `Failed`.
@@ -199,18 +201,6 @@ pub enum TailnetError {
     #[error("the Tailscale sidecar is not running")]
     NotRunning,
     #[error("the Tailscale sidecar did not answer in time")]
-    Timeout,
-    #[error("{0}")]
-    Failed(String),
-}
-
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum ResolveError {
-    #[error("not in the tailnet")]
-    NotInTailnet,
-    #[error("Tailscale is not running")]
-    NotRunning,
-    #[error("timed out")]
     Timeout,
     #[error("{0}")]
     Failed(String),

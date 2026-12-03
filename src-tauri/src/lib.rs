@@ -1,9 +1,8 @@
 pub mod commands;
 pub mod calendar;
-pub use powertodo_core::{domain, error};
+pub use powertodo_core::{domain, error, store};
 pub mod platform;
 pub mod scheduler;
-pub mod store;
 pub mod sync;
 // `tauri::tray` exists only with cfg(desktop).
 #[cfg(desktop)]

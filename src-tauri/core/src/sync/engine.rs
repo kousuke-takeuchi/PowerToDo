@@ -813,7 +813,7 @@ impl SyncEngine {
 
     /// One normal sync (spec section 3.4), now. Waits for a run in progress to end first. The
     /// app runs syncs through [`SyncEngine::run_loop`]; tests call this.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn run_once(&self, host: &dyn SyncHost) -> SyncReport {
         self.run(host, PlanMode::Normal, false, None).await
     }
