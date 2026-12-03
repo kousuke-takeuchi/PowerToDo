@@ -3,6 +3,7 @@
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
 use powertodo_core::store::paths::Paths;
@@ -229,11 +230,23 @@ pub async fn run(config: Config) -> Result<(), String> {
         .with_graceful_shutdown(shutdown_signal())
         .await;
     eprintln!("shutting down");
-    // Stop the sync loop explicitly rather than relying on the runtime being dropped.
     if let Some(handle) = sync_loop {
-        handle.abort();
+        stop_sync(&engine, handle).await;
     }
     served.map_err(|e| format!("サーバーが止まりました: {e}"))
+}
+
+/// How long shutdown waits for a sync run in progress.
+const SHUTDOWN_IDLE_WAIT: Duration = Duration::from_secs(20);
+
+/// Stops the sync loop: no new run starts, a run in progress gets up to 20 seconds to finish,
+/// then the loop is aborted. Returns whether the engine went idle in time.
+async fn stop_sync(engine: &SyncEngine, sync_loop: tokio::task::JoinHandle<()>) -> bool {
+    engine.pause_for_update();
+    let idle = engine.wait_idle(SHUTDOWN_IDLE_WAIT).await;
+    sync_loop.abort();
+    eprintln!("shutdown: sync idle={idle}");
+    idle
 }
 
 /// The HTTP surface: the MCP endpoint at `/mcp`. Stateless with plain JSON responses, so a
@@ -374,6 +387,23 @@ mod tests {
         assert!(!has_sync_target(tmp.path()));
         std::fs::write(tmp.path().join("仕事.xlsx"), b"").unwrap();
         assert!(has_sync_target(tmp.path()));
+    }
+
+    #[tokio::test]
+    async fn stopping_an_engine_without_a_target_returns_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let store: Store = Arc::new(Mutex::new(Some(
+            ProjectStore::open(Paths::new(data), now, true).unwrap(),
+        )));
+        let engine = SyncEngine::new(tmp.path().join("state"));
+        let host = Arc::new(HeadlessHost::new(store));
+        let handle = tokio::spawn(engine.clone().run_loop(host));
+        let idle = tokio::time::timeout(Duration::from_secs(5), stop_sync(&engine, handle))
+            .await
+            .expect("must not wait for the full idle timeout");
+        assert!(idle);
+        assert!(engine.status().paused);
     }
 
     #[tokio::test]
