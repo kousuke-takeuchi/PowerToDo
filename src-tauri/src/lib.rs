@@ -1,7 +1,6 @@
 pub mod commands;
-pub mod domain;
 pub mod calendar;
-pub mod error;
+pub use powertodo_core::{domain, error};
 pub mod platform;
 pub mod scheduler;
 pub mod store;

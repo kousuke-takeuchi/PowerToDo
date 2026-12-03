@@ -1,0 +1,24 @@
+[package]
+name = "powertodo-core"
+version = "0.1.0"
+edition = "2024"
+description = "PowerToDo's Tauri-free core: model, xlsx store and sync"
+publish = false
+
+[lib]
+name = "powertodo_core"
+
+[features]
+# Test helpers that the app's own tests use (`#[cfg(any(test, feature = "test-support"))]`).
+test-support = []
+
+[dependencies]
+# Copy the exact version lines from src-tauri/Cargo.toml for every crate the moved code uses.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+chrono = { version = "0.4", features = ["serde"] }
+unicode-normalization = "0.1"
+rrule = "0.14"
+
+[dev-dependencies]

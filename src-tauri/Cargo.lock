@@ -3380,6 +3380,7 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "percent-encoding",
+ "powertodo-core",
  "quick-xml 0.42.0",
  "rand",
  "reqwest",
@@ -3406,6 +3407,18 @@ dependencies = [
  "unicode-normalization",
  "url",
  "wiremock",
+]
+
+[[package]]
+name = "powertodo-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rrule",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "unicode-normalization",
 ]
 
 [[package]]
