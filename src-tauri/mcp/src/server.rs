@@ -8,6 +8,7 @@ use chrono::{Local, NaiveDateTime};
 use powertodo_core::store::paths::Paths;
 use powertodo_core::store::project_store::ProjectStore;
 use powertodo_core::sync::PlanMode;
+use powertodo_core::sync::is_sync_target;
 use powertodo_core::sync::resolve::ResolveError;
 use powertodo_core::sync::state::BackendKind;
 use powertodo_core::sync::tls::install_crypto_provider;
@@ -17,6 +18,9 @@ use powertodo_core::sync::{RunOutcome, SyncEngine, SyncReason};
 use crate::config::Config;
 use crate::host::{HeadlessHost, save_dirty};
 use crate::service::{Service, Store, SyncRequester};
+use crate::tools::PowerToDoTools;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 
 pub fn is_loopback(addr: &SocketAddr) -> bool {
     addr.ip().is_loopback()
@@ -56,13 +60,13 @@ impl SyncRequester for NoSync {
     fn after_save(&self) {}
 }
 
-fn has_xlsx(dir: &Path) -> bool {
+/// Whether the folder holds a real workbook (the common book or a project's). Excel's lock
+/// files (`~$x.xlsx`), conflict copies and the like are not workbooks.
+fn has_sync_target(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries.flatten().any(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("xlsx"))
-        })
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_str().is_some_and(is_sync_target))
     })
 }
 
@@ -84,7 +88,7 @@ pub async fn run(config: Config) -> Result<(), String> {
             config.state_dir.display()
         )
     })?;
-    let had_xlsx = has_xlsx(&config.data_dir);
+    let had_xlsx = has_sync_target(&config.data_dir);
     let mut project_store = ProjectStore::open(Paths::new(config.data_dir.clone()), now, true)
         .map_err(|e| format!("データフォルダを開けません: {e}"))?;
     if let Err(e) = save_dirty(&mut project_store) {
@@ -94,10 +98,11 @@ pub async fn run(config: Config) -> Result<(), String> {
 
     let engine = SyncEngine::new(config.state_dir.clone());
     let host = Arc::new(HeadlessHost::new(store.clone()));
+    let mut sync_loop: Option<tokio::task::JoinHandle<()>> = None;
     let sync: Arc<dyn SyncRequester> = match &config.nas {
         Some(nas) => {
             let resolved = resolve_nas_url(&nas.url, resolve_host)
-                .map_err(|e| format!("NAS の URL を使えません: {e:?}"))?;
+                .map_err(|e| format!("NAS の URL を使えません: {e}"))?;
             let backend = WebDavBackend::new(
                 resolved,
                 nas.user.clone(),
@@ -126,7 +131,7 @@ pub async fn run(config: Config) -> Result<(), String> {
                     ));
                 }
             }
-            tokio::spawn(engine.clone().run_loop(host.clone()));
+            sync_loop = Some(tokio::spawn(engine.clone().run_loop(host.clone())));
             Arc::new(EngineRequester(engine.clone()))
         }
         None => {
@@ -134,20 +139,37 @@ pub async fn run(config: Config) -> Result<(), String> {
             Arc::new(NoSync)
         }
     };
-    let _service = Arc::new(Service::new(store, sync, config.author.clone()));
+    let service = Arc::new(Service::new(store, sync, config.author.clone()));
 
-    // The router comes with the HTTP layer; until then the port is bound and nothing answers.
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .map_err(|e| format!("{} で待ち受けられません: {e}", config.listen))?;
     eprintln!(
-        "待ち受け中: {}",
+        "待ち受け中: {} (/mcp)",
         listener.local_addr().unwrap_or(config.listen)
     );
-    shutdown_signal().await;
+    let served = axum::serve(listener, router(service))
+        .with_graceful_shutdown(shutdown_signal())
+        .await;
     eprintln!("終了します");
-    drop(listener);
-    Ok(())
+    // Stop the sync loop explicitly rather than relying on the runtime being dropped.
+    if let Some(handle) = sync_loop {
+        handle.abort();
+    }
+    served.map_err(|e| format!("サーバーが止まりました: {e}"))
+}
+
+/// The HTTP surface: the MCP endpoint at `/mcp`. Stateless with plain JSON responses, so a
+/// client needs no session header.
+pub fn router(service: Arc<Service>) -> axum::Router {
+    let mcp = StreamableHttpService::new(
+        move || Ok(PowerToDoTools::new(service.clone())),
+        LocalSessionManager::default().into(),
+        StreamableHttpServerConfig::default()
+            .with_legacy_session_mode(false)
+            .with_json_response(true),
+    );
+    axum::Router::new().nest_service("/mcp", mcp)
 }
 
 async fn shutdown_signal() {
@@ -205,6 +227,17 @@ mod tests {
         );
         assert!(resolve_host("localhost").is_ok());
         assert!(resolve_host("no-such-host.invalid").is_err());
+    }
+
+    #[test]
+    fn lock_files_are_not_workbooks() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(!has_sync_target(tmp.path()));
+        std::fs::write(tmp.path().join("~$x.xlsx"), b"lock").unwrap();
+        std::fs::write(tmp.path().join("notes.txt"), b"").unwrap();
+        assert!(!has_sync_target(tmp.path()));
+        std::fs::write(tmp.path().join("仕事.xlsx"), b"").unwrap();
+        assert!(has_sync_target(tmp.path()));
     }
 
     #[tokio::test]

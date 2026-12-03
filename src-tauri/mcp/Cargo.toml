@@ -23,5 +23,10 @@ schemars = "=1.2.3"
 # Same release as powertodo-core resolves to (1.53.3, 2026-10-13; the newest 1.x on or before 2026-11-19 is 1.54.1).
 tokio = { version = "=1.53.3", features = ["rt-multi-thread", "macros", "net", "signal"] }
 
+# Newest 0.8.x on or before 2026-11-19 (0.8.9, 2026-04-14).
+axum = "=0.8.9"
+rmcp = { version = "=3.11.0", features = ["server", "macros", "transport-streamable-http-server"] }
+
 [dev-dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tempfile = "3"
