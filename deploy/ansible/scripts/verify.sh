@@ -5,9 +5,9 @@ inv="${1:?usage: scripts/verify.sh <inventory>}"
 cd "$(dirname "$0")/.."
 
 vault=()
-[ -f .vault_pass ] && vault=(--vault-password-file .vault_pass)
+[ ! -f .vault_pass ] || vault=(--vault-password-file .vault_pass)
 
-vars=$(ansible-inventory -i "$inv" "${vault[@]}" --list | python3 -c '
+vars=$(ansible-inventory -i "$inv" ${vault[@]+"${vault[@]}"} --list | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 h = d["powertodo_mcp"]["hosts"][0]
@@ -17,7 +17,7 @@ print(v.get("mcp_listen", "127.0.0.1:8787"))')
 public_host=$(sed -n 1p <<<"$vars")
 listen=$(sed -n 2p <<<"$vars")
 
-run() { ansible powertodo_mcp -i "$inv" "${vault[@]}" -b -m command -a "$1"; }
+run() { ansible powertodo_mcp -i "$inv" ${vault[@]+"${vault[@]}"} -b -m command -a "$1"; }
 fail=0
 check() { # <title> <expected text> <command>
   echo "== $1"

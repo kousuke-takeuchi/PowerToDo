@@ -24,10 +24,11 @@ Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powe
 4. `inventories/production/group_vars/all/vault.example.yml` を `vault.yml` に直して値を入れ、暗号化する。
 
    ```bash
+   openssl rand -base64 32 > .vault_pass && chmod 600 .vault_pass   # 1 回だけ。パスワードマネージャーにも控える
    ansible-vault encrypt inventories/production/group_vars/all/vault.yml --vault-password-file .vault_pass
    ```
 
-   `.vault_pass` (vault の鍵) も git に入らない。
+   `.vault_pass` (vault の鍵) と `vault.yml` は git に入らない。
 
 | 鍵 | 内容 |
 |---|---|
@@ -35,17 +36,33 @@ Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powe
 | `vault_nas_url`、`vault_nas_user`、`vault_nas_password` | NAS の WebDAV。3 つとも入れるか、3 つとも空にする |
 | `vault_mcp_passphrase_hash` | 承認ページのパスフレーズの argon2 ハッシュ (`$argon2` で始まる) |
 
+vault の値は Jinja で展開される。`{{` や `{%` を含む値は、`!unsafe` を付けて書く (例: `vault_nas_password: !unsafe "ab{{cd"`)。
+
 `mcp_public_host` (tailnet でのこのノードの名前) が空、またはハッシュが argon2 でないときは、Funnel を開けないよう、実行の最初で止まる。
 
 ### パスフレーズのハッシュ
 
-パスフレーズは標準入力から読み、ハッシュだけを出す。Mac でバイナリをビルドするか、1 回目の構築のあとで raspi で作る。
+最初の実行はハッシュが無いと止まるので、デプロイの前に作る。パスフレーズ (12 文字以上) は標準入力から読み、ハッシュだけが出る。履歴に残らないシェルで行う。出た `$argon2id$...` を `vault_mcp_passphrase_hash` に入れる。ハッシュを替えると、出した認可がすべて無効になる。
+
+**a. 手元の Mac で (リポジトリから)**
 
 ```bash
-sudo -u powertodo-mcp /opt/powertodo-mcp/current/powertodo-mcp hash-passphrase
+cd src-tauri && read -rs PASS && printf '%s\n' "$PASS" | cargo run -q -p powertodo-mcp -- hash-passphrase; unset PASS
 ```
 
-出た文字列を `vault_mcp_passphrase_hash` に入れる。ハッシュを替えると、出した認可がすべて無効になる。
+**b. raspi で (デプロイの前に、リリースの実行ファイルで)**
+
+```bash
+cd "$(mktemp -d)"
+V=<version>   # 例: 0.1.0
+N=powertodo-mcp-$V-aarch64-linux-gnu
+B=https://github.com/<owner>/PowerToDo/releases/download/mcp-v$V   # <owner> は mcp_release_repo の前半
+curl -fsSLO "$B/$N.tar.gz" && curl -fsSLO "$B/$N.tar.gz.sha256"
+sha256sum -c "$N.tar.gz.sha256"
+tar -xzf "$N.tar.gz"
+read -rs PASS && printf '%s\n' "$PASS" | "./$N/powertodo-mcp" hash-passphrase; unset PASS
+cd - >/dev/null && rm -rf "$OLDPWD"   # 作業用のフォルダを消す
+```
 
 ### Tailscale 側で、playbook ではできないこと
 
@@ -55,12 +72,16 @@ sudo -u powertodo-mcp /opt/powertodo-mcp/current/powertodo-mcp hash-passphrase
 
 ## 初めての構築
 
+Tailscale にまだ入っていないノードは、auth key で入る。ログイン済みなら `tailscale up` はしない。ノードの名前が `mcp_public_host` と違えば、Funnel を開ける前に止まる。承認待ち (`NeedsMachineAuth`) のときは、管理画面でマシンを承認してから、もう一度実行する。`tailscale down` で止まっていたノードは、鍵なしの `tailscale up` で戻す。
+
 ```bash
 ansible-playbook -i inventories/production site.yml --tags setup --vault-password-file .vault_pass
 scripts/verify.sh inventories/production
 ```
 
 `scripts/verify.sh` は読み取りだけで、サービスの稼働、トークン無しの `/mcp` が `401` になること、認可のメタデータ、Funnel の対応、最近のログを見る。2 回目の実行で `changed=0` になること。
+
+Funnel を開けるコマンドが 60 秒で打ち切られたら、tailnet で HTTPS 証明書か `funnel` のノード属性が有効になっていない。管理画面で有効にして、もう一度実行する。
 
 ## 更新
 
@@ -73,6 +94,8 @@ ansible-playbook -i inventories/production site.yml --tags deploy --vault-passwo
 ## 戻す
 
 `mcp_version` を前の版に戻して、同じく `--tags deploy` で実行する。
+
+apt のタスクには、対象側の `python3-apt` が要る (Debian 12 には入っている)。
 
 ## 触らないもの
 
