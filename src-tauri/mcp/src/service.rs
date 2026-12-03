@@ -305,29 +305,41 @@ impl Service {
 
     /// Every xlsx write goes through here. Under the store lock: refuse a project that is
     /// held, pick up an outside change to a clean project, run `f`, then save whatever is
-    /// dirty right away (refusing to overwrite a file that changed behind our back). The
-    /// sync request goes out after the lock is released.
+    /// dirty right away (refusing to overwrite a file that changed behind our back). A
+    /// project that was already held (dirty, waiting for the user) is skipped, so it never
+    /// blocks writes to others. The sync request goes out after the lock is released.
     fn write_projects<T>(
         &self,
         keys: &[&str],
         f: impl FnOnce(&mut ProjectStore) -> AppResult<T>,
     ) -> AppResult<T> {
-        let (out, saved) = {
+        let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+        self.write_projects_with(move |_| Ok(keys), f)
+    }
+
+    /// Like `write_projects`, but the keys are worked out under the same lock as the write.
+    fn write_projects_with<T>(
+        &self,
+        keys: impl FnOnce(&ProjectStore) -> AppResult<Vec<String>>,
+        f: impl FnOnce(&mut ProjectStore) -> AppResult<T>,
+    ) -> AppResult<T> {
+        let (out, saved, save_err) = {
             let mut guard = self.store.lock().unwrap_or_else(|e| e.into_inner());
             let s = guard
                 .as_mut()
                 .ok_or_else(|| invalid("データフォルダを開いていません"))?;
-            for key in keys {
+            let keys = keys(s)?;
+            for key in &keys {
                 if s.is_held(key) {
                     return Err(locked(key));
                 }
-                let dirty = if *key == COMMON {
+                let dirty = if key == COMMON {
                     s.common_dirty()
                 } else {
                     s.dirty_projects().iter().any(|d| d == key)
                 };
                 if !dirty && s.changed_on_disk(key) {
-                    if *key == COMMON {
+                    if key == COMMON {
                         s.reload_common()?;
                     } else {
                         s.reload_external(key)?;
@@ -336,28 +348,46 @@ impl Service {
             }
             let out = f(s);
             let mut saved = false;
-            for name in s.dirty_projects() {
+            let mut save_err: Option<AppError> = None;
+            let mut names = s.dirty_projects();
+            if s.common_dirty() {
+                names.push(COMMON.to_string());
+            }
+            for name in names {
+                if s.is_held(&name) {
+                    continue;
+                }
                 if s.changed_on_disk(&name) {
                     s.hold(&name);
-                    return Err(locked(&name));
+                    // Only the caller's own projects make this call fail.
+                    if keys.contains(&name) && save_err.is_none() {
+                        save_err = Some(locked(&name));
+                    }
+                    continue;
                 }
-                s.save(&name)?;
-                saved = true;
-            }
-            if s.common_dirty() {
-                if s.changed_on_disk(COMMON) {
-                    s.hold(COMMON);
-                    return Err(locked(COMMON));
+                let r = if name == COMMON {
+                    s.save_common()
+                } else {
+                    s.save(&name)
+                };
+                match r {
+                    Ok(()) => saved = true,
+                    Err(e) => {
+                        if save_err.is_none() {
+                            save_err = Some(e);
+                        }
+                    }
                 }
-                s.save_common()?;
-                saved = true;
             }
-            (out, saved)
+            (out, saved, save_err)
         };
         if saved {
             self.sync.after_save();
         }
-        out
+        match save_err {
+            Some(e) => Err(e),
+            None => out,
+        }
     }
 
     pub fn add_task(&self, req: AddTask) -> AppResult<Task> {
@@ -367,42 +397,47 @@ impl Service {
         }
         let today = (self.today)();
         let default = req.project.clone().unwrap_or_else(|| INBOX.to_string());
-        // The project the task lands in (a `#project` in the text wins) decides what to lock.
-        let target = self.with_store(|s| {
-            if req.project.is_some() {
-                Self::require_project(s, &default)?;
-            }
-            let parsed = powertodo_core::store::quick_add::parse_quick_add_in(s, &text, today);
-            let t = parsed.project.unwrap_or(default.clone());
-            Ok(if s.is_archived(&t) {
-                INBOX.to_string()
-            } else {
-                t
-            })
-        })?;
         let place = QuickAddPlace {
             section: req.section.clone(),
             parent_no: req.parent_no,
         };
-        self.write_projects(&[target.as_str()], |s| {
-            let out = quick_add_into(s, &text, &default, place, today)?;
-            let project = out.view.project.name.clone();
-            let mut view = out.view;
-            if let Some(note) = req.note.clone() {
-                view = s.update_task(
-                    &project,
-                    out.no,
-                    TaskPatch {
-                        note: Some(Some(note)),
-                        ..Default::default()
-                    },
-                )?;
-            }
-            view.tasks
-                .into_iter()
-                .find(|t| t.no == out.no)
-                .ok_or_else(|| invalid("追加したタスクが見つかりません"))
-        })
+        self.write_projects_with(
+            // The project the task lands in (a `#project` in the text wins) decides what to
+            // lock; it is worked out under the same lock as the write.
+            |s| {
+                if req.project.is_some() {
+                    Self::require_project(s, &default)?;
+                }
+                let parsed = powertodo_core::store::quick_add::parse_quick_add_in(s, &text, today);
+                let t = parsed.project.unwrap_or(default.clone());
+                Ok(vec![if s.is_archived(&t) {
+                    INBOX.to_string()
+                } else {
+                    t
+                }])
+            },
+            |s| {
+                let out = quick_add_into(s, &text, &default, place, today)?;
+                let project = out.view.project.name.clone();
+                let mut view = out.view;
+                if let Some(note) = req.note.clone() {
+                    // If this fails after the task was created, the task is kept (it is
+                    // saved and synced anyway) and the error is returned.
+                    view = s.update_task(
+                        &project,
+                        out.no,
+                        TaskPatch {
+                            note: Some(Some(note)),
+                            ..Default::default()
+                        },
+                    )?;
+                }
+                view.tasks
+                    .into_iter()
+                    .find(|t| t.no == out.no)
+                    .ok_or_else(|| invalid("追加したタスクが見つかりません"))
+            },
+        )
     }
 
     pub fn update_task(&self, project: &str, no: u32, changes: TaskChanges) -> AppResult<Task> {
@@ -446,10 +481,14 @@ impl Service {
             NaiveDate::parse_from_str(v, "%Y-%m-%d")
                 .map_err(|_| invalid(format!("{label}は YYYY-MM-DD の形で指定してください: {v}")))
         };
-        let mut patch = TaskPatch {
-            title: c.title.clone(),
-            ..Default::default()
-        };
+        let mut patch = TaskPatch::default();
+        if let Some(t) = &c.title {
+            let t = t.trim();
+            if t.is_empty() {
+                return Err(invalid("タスクの名前が空です"));
+            }
+            patch.title = Some(t.to_string());
+        }
         if let Some(p) = c.priority {
             if !(1..=4).contains(&p) {
                 return Err(invalid("優先度は 1〜4 で指定してください"));
@@ -471,8 +510,11 @@ impl Service {
         }
         patch.due_time = due_time.map(Some);
         if let Some(r) = &c.rrule {
-            recurrence::first_on_or_after(r, (self.today)(), due_time)
+            let first = recurrence::first_on_or_after(r, (self.today)(), due_time)
                 .map_err(|e| invalid(format!("繰り返しの書き方が正しくありません: {e}")))?;
+            if first.is_none() {
+                return Err(invalid("繰り返しに今日以降の回がありません"));
+            }
             patch.rrule = Some(Some(r.clone()));
         }
         patch.note = c.note.clone().map(Some);
@@ -1253,6 +1295,70 @@ mod tests {
         assert_eq!(task_on_disk(&f, "仕事", 2), before);
         assert_eq!(f.svc.get_task("仕事", 2).unwrap().task, before);
         assert_saved(&f, 0);
+    }
+
+    #[test]
+    fn update_task_rejects_an_empty_title_and_a_dead_rrule() {
+        let f = fixture();
+        let before = task_on_disk(&f, "仕事", 2);
+        for (changes, expected) in [
+            (
+                TaskChanges {
+                    title: Some("  ".into()),
+                    due: Some("2027-01-05".into()),
+                    ..Default::default()
+                },
+                "タスクの名前が空です",
+            ),
+            (
+                TaskChanges {
+                    rrule: Some("FREQ=WEEKLY;BYDAY=MO;UNTIL=20261211T000000Z".into()),
+                    ..Default::default()
+                },
+                "繰り返しに今日以降の回がありません",
+            ),
+        ] {
+            let e = f.svc.update_task("仕事", 2, changes).unwrap_err();
+            assert!(matches!(e, AppError::Invalid { .. }), "{e:?}");
+            assert_eq!(e.to_string(), expected);
+        }
+        assert_eq!(task_on_disk(&f, "仕事", 2), before);
+        assert_saved(&f, 0);
+    }
+
+    #[test]
+    fn a_held_dirty_project_does_not_block_writes_to_another() {
+        let f = fixture();
+        // 仕事: unsaved edit, then the file changes behind the store; the first write holds it.
+        f.svc
+            .store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .add_task("仕事", input("unsaved", None))
+            .unwrap();
+        let outside = replace_file_behind_the_store(&f);
+        assert!(matches!(
+            f.svc.complete_task("仕事", 1, true),
+            Err(AppError::Locked { .. })
+        ));
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 0);
+        let mut req = add("牛乳");
+        req.project = Some("家".into());
+        let t = f.svc.add_task(req).unwrap();
+        assert_eq!(t.project, "家");
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 1);
+        assert_eq!(task_on_disk(&f, "家", t.no).title, "牛乳");
+        let g = f.svc.store.lock().unwrap();
+        let s = g.as_ref().unwrap();
+        assert!(s.is_held("仕事"));
+        assert_eq!(s.dirty_projects(), vec!["仕事".to_string()]);
+        drop(g);
+        assert_eq!(
+            std::fs::read(f.paths.project("仕事").unwrap()).unwrap(),
+            outside
+        );
     }
 
     #[test]
