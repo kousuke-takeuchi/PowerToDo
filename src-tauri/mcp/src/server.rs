@@ -152,7 +152,7 @@ pub async fn run(config: Config) -> Result<(), String> {
     install_crypto_provider();
     if !is_loopback(&config.listen) {
         return Err(format!(
-            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: {}",
+            "ループバックのアドレスでしか待ち受けません (公開は Tailscale Funnel で行います): {}",
             config.listen
         ));
     }
@@ -518,7 +518,7 @@ mod tests {
         let e = run(config).await.unwrap_err();
         assert_eq!(
             e,
-            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: 0.0.0.0:0"
+            "ループバックのアドレスでしか待ち受けません (公開は Tailscale Funnel で行います): 0.0.0.0:0"
         );
         // Nothing was created before the refusal.
         assert!(!tmp.path().join("state").exists());

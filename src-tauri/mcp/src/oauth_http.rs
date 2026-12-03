@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::auth::{AuthError, AuthState, AuthorizeRequest};
+use crate::auth::{AuthError, AuthState, AuthorizeRequest, CLAUDE_CALLBACK};
 
 /// The most a registration, authorize or token request may carry.
 const BODY_LIMIT: usize = 16 * 1024;
@@ -177,10 +177,7 @@ async fn register(
                     .into_response(),
             )
         }
-        // auth.rs reports a disallowed redirect URI as "redirect URI not allowed: ...".
-        Err(AuthError::InvalidRequest(m)) if m.starts_with("redirect URI not allowed") => {
-            fail(StatusCode::BAD_REQUEST, "invalid_redirect_uri")
-        }
+        Err(AuthError::InvalidRedirectUri) => fail(StatusCode::BAD_REQUEST, "invalid_redirect_uri"),
         Err(AuthError::Io(_)) => fail(StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
         Err(_) => fail(StatusCode::BAD_REQUEST, "invalid_client_metadata"),
     }
@@ -222,6 +219,15 @@ const PAGE_CSS: &str = "body{font-family:system-ui,sans-serif;max-width:24rem;ma
 h1{font-size:1.2rem}input[type=password]{width:100%;box-sizing:border-box;padding:.6rem;font-size:1rem;margin:.5rem 0}\
 button{padding:.6rem 1.2rem;font-size:1rem}.msg{color:#b00020}";
 
+/// `form-action` must also allow Claude's origin: Chromium applies it to the redirect that
+/// follows the form post.
+pub fn csp() -> String {
+    let claude = Url::parse(CLAUDE_CALLBACK)
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_default();
+    format!("default-src 'none'; style-src 'unsafe-inline'; form-action 'self' {claude}")
+}
+
 fn html_response(status: StatusCode, body: String) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\">\
@@ -234,12 +240,9 @@ fn html_response(status: StatusCode, body: String) -> Response {
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
-        ),
-    );
+    if let Ok(v) = HeaderValue::from_str(&csp()) {
+        h.insert(header::CONTENT_SECURITY_POLICY, v);
+    }
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(
         header::REFERRER_POLICY,
@@ -328,7 +331,10 @@ async fn authorize_submit(
                 eprintln!("oauth authorize ok");
                 res
             }
-            None => message_page(StatusCode::BAD_REQUEST, TEXT_REJECTED),
+            None => {
+                eprintln!("oauth authorize err");
+                message_page(StatusCode::BAD_REQUEST, TEXT_REJECTED)
+            }
         },
         Err(AuthError::AccessDenied) => {
             eprintln!("oauth authorize denied");
@@ -346,7 +352,10 @@ async fn authorize_submit(
             eprintln!("oauth authorize err");
             message_page(StatusCode::INTERNAL_SERVER_ERROR, TEXT_SERVER_ERROR)
         }
-        Err(_) => message_page(StatusCode::BAD_REQUEST, TEXT_REJECTED),
+        Err(_) => {
+            eprintln!("oauth authorize err");
+            message_page(StatusCode::BAD_REQUEST, TEXT_REJECTED)
+        }
     }
 }
 

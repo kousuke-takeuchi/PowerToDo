@@ -21,6 +21,7 @@
 待ち受けは `127.0.0.1` のままにする。`POWERTODO_MCP_LISTEN` を外向きのアドレスにはできない (起動を止める)。外から使うときは、Tailscale Funnel が `https://<node>.<tailnet>.ts.net` をこのポートへ中継する。
 
 - `POWERTODO_MCP_PUBLIC_URL` を付けると、OAuth が必須になる。`/mcp` は `Authorization: Bearer <token>` が無いと 401 を返す。`POWERTODO_MCP_PASSPHRASE_HASH` が無いと起動しない。
+- Tailscale Funnel は、`POWERTODO_MCP_PUBLIC_URL` を付けずに有効にしない。付けないと bearer が要らず、守りは中継が渡す `Host` だけになる。
 - 付けないとき (手元の開発) は、OAuth の経路も bearer の検査も無い。
 - どちらの場合も、`Host` (ポートを除く) が `localhost`、`127.0.0.1`、`::1`、公開アドレスのホスト名のどれでもない要求は 421 で断る。公開アドレスを付けていないときの Funnel 経由の要求は、ここで止まる。同じ一覧を rmcp の `allowed_hosts` にも渡している。
 - 合言葉のハッシュは、履歴に残らないシェルで作る。12 文字以上。

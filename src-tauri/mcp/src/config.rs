@@ -22,7 +22,7 @@ impl std::fmt::Debug for NasConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     pub data_dir: PathBuf,
     pub state_dir: PathBuf,
@@ -33,6 +33,23 @@ pub struct Config {
     pub public_url: Option<Url>,
     /// Argon2id PHC string of the owner's passphrase. Required with `public_url`.
     pub passphrase_hash: Option<String>,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("data_dir", &self.data_dir)
+            .field("state_dir", &self.state_dir)
+            .field("listen", &self.listen)
+            .field("author", &self.author)
+            .field("nas", &self.nas)
+            .field("public_url", &self.public_url)
+            .field(
+                "passphrase_hash",
+                &self.passphrase_hash.as_ref().map(|_| "***"),
+            )
+            .finish()
+    }
 }
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8787";
@@ -250,6 +267,16 @@ mod tests {
         let e = with("https://mcp.example.test", Some("plain")).unwrap_err();
         assert!(e.contains("PHC"), "{e}");
         assert_eq!(cfg(&BASE).unwrap().public_url, None);
+    }
+
+    #[test]
+    fn config_debug_hides_the_hash() {
+        let hash = crate::auth::hash_passphrase("a long enough passphrase").unwrap();
+        let mut v = BASE.to_vec();
+        v.push(("POWERTODO_MCP_PUBLIC_URL", "https://mcp.example.test"));
+        v.push(("POWERTODO_MCP_PASSPHRASE_HASH", hash.as_str()));
+        let shown = format!("{:?}", cfg(&v).unwrap());
+        assert!(!shown.contains("argon2id"), "{shown}");
     }
 
     #[test]

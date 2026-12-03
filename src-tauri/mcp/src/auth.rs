@@ -120,11 +120,15 @@ pub struct Issued {
 #[derive(Debug, PartialEq)]
 pub enum AuthError {
     InvalidRequest(String),
+    /// A redirect URI that is not on the allowed list (registration).
+    InvalidRedirectUri,
     InvalidClient,
     InvalidGrant,
     UnsupportedGrantType,
     AccessDenied,
-    LockedOut { retry_after: i64 },
+    LockedOut {
+        retry_after: i64,
+    },
     Io(String),
 }
 
@@ -232,13 +236,11 @@ impl AuthState {
         if redirect_uris.is_empty() {
             return Err(AuthError::InvalidRequest("redirect_uris is empty".into()));
         }
-        if let Some(bad) = redirect_uris
+        if redirect_uris
             .iter()
-            .find(|u| !self.config.redirect_uris.contains(u))
+            .any(|u| !self.config.redirect_uris.contains(u))
         {
-            return Err(AuthError::InvalidRequest(format!(
-                "redirect URI not allowed: {bad}"
-            )));
+            return Err(AuthError::InvalidRedirectUri);
         }
         let client = Client {
             client_id: random_token(),
@@ -608,7 +610,7 @@ mod tests {
         let e = f
             .auth
             .register(vec!["https://evil.example/cb".into()], None);
-        assert!(matches!(e, Err(AuthError::InvalidRequest(_))));
+        assert_eq!(e.unwrap_err(), AuthError::InvalidRedirectUri);
         let e = f.auth.register(vec![], None);
         assert!(matches!(e, Err(AuthError::InvalidRequest(_))));
     }

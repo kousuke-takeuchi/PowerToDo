@@ -307,7 +307,7 @@ async fn authorize_page_and_passphrase() {
     let h = res.headers().clone();
     assert_eq!(
         h["content-security-policy"],
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://claude.ai"
     );
     assert_eq!(h["x-frame-options"], "DENY");
     assert_eq!(h["referrer-policy"], "no-referrer");
