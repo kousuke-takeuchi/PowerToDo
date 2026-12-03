@@ -35,6 +35,7 @@ src-tauri/          Rust と Tauri の設定
   core/             Tauri を使わない部分 (domain、store、同期のエンジンと WebDAV)。crate は powertodo-core
     src/domain/     型、ビュー、繰り返し、クイック追加の解釈 (入出力なし)
     src/store/      xlsx、コメント、添付の読み書き、見張り
+  mcp/              Claude Duet 用の MCP サーバー (powertodo-mcp)。core だけを使う
   src/commands/     画面から呼ぶコマンド、保存の予約
   src/sync/         Google Drive、OAuth、キーチェーン、Tailscale (同期のエンジン、WebDAV、合わせは core)
   src/scheduler/    リマインダーと通知
