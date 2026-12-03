@@ -157,7 +157,7 @@ struct TokenRecord {
     pair: String,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Stored {
     /// sha256 of the configured passphrase hash; a change revokes everything.
     passphrase_fp: String,
@@ -242,14 +242,33 @@ impl AuthState {
             client_name,
             created: (self.now)(),
         };
-        self.stored.clients.push(client.clone());
-        while self.stored.clients.len() > MAX_CLIENTS {
-            let dropped = self.stored.clients.remove(0);
-            self.stored
-                .tokens
-                .retain(|t| t.client_id != dropped.client_id);
+        let backup = self.stored.clone();
+        if self.stored.clients.len() >= MAX_CLIENTS {
+            // Evict the oldest client that holds no live token; never touch tokens.
+            let now = (self.now)();
+            let victim = self.stored.clients.iter().position(|c| {
+                !self
+                    .stored
+                    .tokens
+                    .iter()
+                    .any(|t| t.client_id == c.client_id && t.expires > now)
+            });
+            match victim {
+                Some(i) => {
+                    self.stored.clients.remove(i);
+                }
+                None => {
+                    return Err(AuthError::InvalidRequest(
+                        "too many registered clients".into(),
+                    ));
+                }
+            }
         }
-        self.save()?;
+        self.stored.clients.push(client.clone());
+        if let Err(e) = self.save() {
+            self.stored = backup;
+            return Err(e);
+        }
         Ok(client)
     }
 
@@ -379,8 +398,15 @@ impl AuthState {
         if rec.expires <= now || rec.client_id != client_id {
             return Err(AuthError::InvalidGrant);
         }
+        let backup = self.stored.clone();
         self.stored.tokens.retain(|t| t.pair != rec.pair);
-        self.issue(client_id)
+        match self.issue(client_id) {
+            Ok(issued) => Ok(issued),
+            Err(e) => {
+                self.stored = backup;
+                Err(e)
+            }
+        }
     }
 
     /// The bearer check for `/mcp`.
@@ -409,6 +435,7 @@ impl AuthState {
         let access = random_token();
         let refresh = random_token();
         let pair = random_token();
+        let backup = self.stored.clone();
         self.stored.tokens.push(TokenRecord {
             hash: sha256_hex(&access),
             client_id: client_id.to_string(),
@@ -423,7 +450,10 @@ impl AuthState {
             expires: now + REFRESH_TTL_SECS,
             pair,
         });
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.stored = backup;
+            return Err(e);
+        }
         Ok(Issued {
             access_token: access,
             refresh_token: refresh,
@@ -906,14 +936,59 @@ mod tests {
     #[test]
     fn clients_are_capped_at_fifty() {
         let mut f = Fixture::new();
-        let first = f.client();
-        for _ in 0..59 {
+        for _ in 0..60 {
             f.client();
         }
         assert_eq!(f.auth.stored.clients.len(), MAX_CLIENTS);
-        assert_eq!(
-            f.auth.check_authorize(&request(&first)),
-            Err(AuthError::InvalidClient)
+    }
+
+    #[test]
+    fn client_with_live_tokens_survives_a_registration_flood() {
+        let mut f = Fixture::new();
+        let (c, t) = f.tokens();
+        for _ in 0..60 {
+            f.client();
+        }
+        assert_eq!(f.auth.stored.clients.len(), MAX_CLIENTS);
+        assert!(f.auth.check_access(&t.access_token));
+        assert!(f.auth.refresh(&c.client_id, &t.refresh_token, None).is_ok());
+    }
+
+    #[test]
+    fn registration_is_refused_when_every_client_holds_live_tokens() {
+        let mut f = Fixture::new();
+        for _ in 0..MAX_CLIENTS {
+            f.tokens();
+        }
+        assert_eq!(f.auth.stored.clients.len(), MAX_CLIENTS);
+        let r = f.auth.register(vec![CLAUDE_CALLBACK.into()], None);
+        assert!(matches!(r, Err(AuthError::InvalidRequest(_))));
+        assert_eq!(f.auth.stored.clients.len(), MAX_CLIENTS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_save_during_refresh_keeps_the_old_pair() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut f = Fixture::new();
+        let (c, old) = f.tokens();
+        let dir = f.dir.path().to_path_buf();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let r = f.auth.refresh(&c.client_id, &old.refresh_token, None);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if r.is_ok() {
+            // Running as a user that ignores directory modes (root): cannot force a failure.
+            return;
+        }
+        assert!(matches!(r, Err(AuthError::Io(_))), "got {r:?}");
+        // Memory still matches disk: the old pair works, and survives a reopen.
+        assert!(f.auth.check_access(&old.access_token));
+        let reopened = open(&dir, config(), &f.clock);
+        assert!(reopened.check_access(&old.access_token));
+        assert!(
+            f.auth
+                .refresh(&c.client_id, &old.refresh_token, None)
+                .is_ok()
         );
     }
 
