@@ -36,7 +36,7 @@ src-tauri/          Rust と Tauri の設定
     src/domain/     型、ビュー、繰り返し、クイック追加の解釈 (入出力なし)
     src/store/      xlsx、コメント、添付の読み書き、見張り
   src/commands/     画面から呼ぶコマンド、保存の予約
-  src/sync/         同期 (WebDAV、Google Drive、合わせ、Tailscale)
+  src/sync/         Google Drive、OAuth、キーチェーン、Tailscale (同期のエンジン、WebDAV、合わせは core)
   src/scheduler/    リマインダーと通知
   plugins/ios/      iOS の Swift のプラグイン
   gen/apple/        Xcode のプロジェクト (project.yml から作る)

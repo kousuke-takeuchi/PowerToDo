@@ -13,7 +13,7 @@ name = "powertodo_core"
 test-support = []
 
 [dependencies]
-# Same versions as src-tauri/Cargo.toml.
+# Keep versions in step with src-tauri/Cargo.toml for crates both manifests list.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

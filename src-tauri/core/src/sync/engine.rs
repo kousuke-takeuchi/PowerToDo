@@ -769,7 +769,7 @@ impl SyncEngine {
     }
 
     /// The engine task: a run at start, then whenever one is due ([`SyncEngine::request`]) or
-    /// every [`INTERVAL`]. Never returns; spawn it once on `tauri::async_runtime`.
+    /// every [`INTERVAL`]. Never returns; spawn it once on the async runtime (the app uses `tauri::async_runtime`).
     pub async fn run_loop(self, host: Arc<dyn SyncHost>) {
         self.lock().host = Some(Arc::clone(&host));
         self.request(SyncReason::Startup);
