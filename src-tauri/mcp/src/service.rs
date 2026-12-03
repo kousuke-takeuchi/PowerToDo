@@ -43,6 +43,25 @@ pub struct ProjectOut {
     pub favorite: bool,
     pub inbox: bool,
     pub archived: bool,
+    /// Why the project's workbook could not be read; the counts above are then empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load_error: Option<String>,
+}
+
+/// What `list_tasks` returns: the tasks, and a note for every project that could not be read
+/// (its tasks are missing from the list). `warnings` is left out of the JSON when empty.
+#[derive(Debug, Serialize)]
+pub struct TaskList {
+    pub tasks: Vec<Task>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+impl std::ops::Deref for TaskList {
+    type Target = [Task];
+    fn deref(&self) -> &[Task] {
+        &self.tasks
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
@@ -177,19 +196,29 @@ impl Service {
                     favorite: p.favorite,
                     inbox: p.inbox,
                     archived: p.archived,
+                    load_error: p.load_error,
                 });
             }
             Ok(out)
         })
     }
 
-    pub fn list_tasks(&self, q: &TaskQuery) -> AppResult<Vec<Task>> {
+    pub fn list_tasks(&self, q: &TaskQuery) -> AppResult<TaskList> {
         let today = (self.today)();
         self.with_store(|s| {
             if let Some(p) = &q.project {
                 let exists = s.summaries().iter().any(|x| &x.name == p && !x.archived);
                 if !exists {
                     return Err(project_not_found(p));
+                }
+                // A project that failed to load is an error, not an empty list.
+                if let Some(msg) = s
+                    .summaries()
+                    .iter()
+                    .find(|x| &x.name == p)
+                    .and_then(|x| x.load_error.clone())
+                {
+                    return Err(s.view(p).err().unwrap_or_else(|| invalid(msg)));
                 }
                 if let Some(sec) = &q.section {
                     let v = s.view(p)?;
@@ -223,7 +252,20 @@ impl Service {
                     .collect(),
                 TaskViewKind::All => all,
             };
-            Ok(source
+            let warnings = if q.project.is_none() {
+                s.summaries()
+                    .into_iter()
+                    .filter(|x| !x.archived)
+                    .filter_map(|x| {
+                        x.load_error.map(|e| {
+                            format!("プロジェクト「{}」を読み込めませんでした: {e}", x.name)
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let tasks = source
                 .into_iter()
                 .filter(|t| q.project.as_ref().is_none_or(|p| &t.project == p))
                 .filter(|t| {
@@ -234,7 +276,8 @@ impl Service {
                 .filter(|t| q.label.as_ref().is_none_or(|l| t.labels.contains(l)))
                 .filter(|t| q.include_done || t.progress < 100)
                 .take(q.limit.clamp(1, 500))
-                .collect())
+                .collect();
+            Ok(TaskList { tasks, warnings })
         })
     }
 
@@ -589,10 +632,19 @@ impl Service {
         &self,
         project: &str,
         id: &str,
+        base_updated: Option<String>,
         title: Option<String>,
         body: Option<String>,
     ) -> AppResult<docs::Saved> {
-        let base = self.read_doc(project, id)?.updated;
+        if title.is_none() && body.is_none() {
+            return Err(invalid("題名か本文のどちらかを指定してください"));
+        }
+        // With the `updated` that `read_doc` gave, a newer file ends in a conflict copy. Without
+        // it, the base is read now, so only edits made during this call are caught.
+        let base = match base_updated {
+            Some(b) => b,
+            None => self.read_doc(project, id)?.updated,
+        };
         self.update_doc_from(project, id, &base, title, body)
     }
 
@@ -1537,7 +1589,7 @@ mod tests {
         let later = now() + chrono::Duration::minutes(5);
         let saved = f
             .svc
-            .update_doc("仕事", &d.id, None, Some("v2".into()))
+            .update_doc("仕事", &d.id, None, None, Some("v2".into()))
             .unwrap();
         let docs::Saved::Written(w) = saved else {
             panic!("expected written, got {saved:?}")
@@ -1571,6 +1623,130 @@ mod tests {
         assert_eq!(doc.body.trim(), "v3");
         assert_eq!(copy.body.trim(), "mine");
         assert_eq!(f.svc.read_doc("仕事", &d.id).unwrap().body.trim(), "v3");
+    }
+
+    #[test]
+    fn update_doc_with_the_read_base_conflicts_when_the_doc_changed_since() {
+        let f = fixture();
+        let d = f.svc.create_doc("仕事", "t", "v1", None).unwrap();
+        // The agent reads the doc, then someone else edits it.
+        let read = f.svc.read_doc("仕事", &d.id).unwrap();
+        let later = now() + chrono::Duration::minutes(5);
+        docs::save(
+            &f.paths,
+            "仕事",
+            &d.id,
+            &read.updated,
+            docs::Edit {
+                body: Some("theirs".into()),
+                ..Default::default()
+            },
+            "someone",
+            later,
+            9_000_000_000_000,
+        )
+        .unwrap();
+        let before = docs::list(&f.paths, "仕事").unwrap().len();
+        let r = f
+            .svc
+            .update_doc(
+                "仕事",
+                &d.id,
+                Some(read.updated.clone()),
+                None,
+                Some("mine".into()),
+            )
+            .unwrap();
+        let docs::Saved::Conflict { doc, copy } = r else {
+            panic!("expected conflict, got {r:?}")
+        };
+        assert_eq!(doc.body.trim(), "theirs");
+        assert_eq!(copy.body.trim(), "mine");
+        assert_eq!(f.svc.read_doc("仕事", &d.id).unwrap().body.trim(), "theirs");
+        assert_eq!(docs::list(&f.paths, "仕事").unwrap().len(), before + 1);
+    }
+
+    #[test]
+    fn update_doc_without_title_or_body_is_refused() {
+        let f = fixture();
+        let d = f.svc.create_doc("仕事", "t", "v1", None).unwrap();
+        let after_create = f.rec.0.load(Ordering::SeqCst);
+        let e = f.svc.update_doc("仕事", &d.id, None, None, None).unwrap_err();
+        assert!(matches!(e, AppError::Invalid { .. }));
+        assert_eq!(e.to_string(), "題名か本文のどちらかを指定してください");
+        assert_eq!(f.svc.read_doc("仕事", &d.id).unwrap().body.trim(), "v1");
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), after_create);
+    }
+
+    /// A store where 壊れ.xlsx is not a workbook.
+    fn broken_fixture() -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(tmp.path());
+        let mut s = ProjectStore::open(paths.clone(), clock, true).unwrap();
+        s.create_project("仕事", "#3b82f6").unwrap();
+        s.create_project("壊れ", "#999999").unwrap();
+        s.add_task("仕事", input("ok", day(0))).unwrap();
+        for name in s.dirty_projects() {
+            s.save(&name).unwrap();
+        }
+        if s.common_dirty() {
+            s.save_common().unwrap();
+        }
+        drop(s);
+        std::fs::write(paths.project("壊れ").unwrap(), "ただのテキスト").unwrap();
+        let s = ProjectStore::open(paths.clone(), clock, true).unwrap();
+        let rec = Arc::new(Recorder::default());
+        let svc = Service::new(Arc::new(Mutex::new(Some(s))), rec.clone(), "Claude".into())
+            .with_clock(today, now);
+        Fixture {
+            _tmp: tmp,
+            paths,
+            svc,
+            rec,
+        }
+    }
+
+    #[test]
+    fn a_project_that_failed_to_load_is_reported() {
+        let f = broken_fixture();
+        let ps = f.svc.list_projects().unwrap();
+        let broken = ps.iter().find(|p| p.name == "壊れ").unwrap();
+        assert!(broken.load_error.is_some());
+        assert!(
+            ps.iter()
+                .find(|p| p.name == "仕事")
+                .unwrap()
+                .load_error
+                .is_none()
+        );
+        let json = serde_json::to_value(&ps).unwrap();
+        assert!(json.to_string().contains("loadError"));
+        assert!(
+            !json[ps.iter().position(|p| p.name == "仕事").unwrap()]
+                .to_string()
+                .contains("loadError")
+        );
+
+        let all = f.svc.list_tasks(&q(TaskViewKind::All)).unwrap();
+        assert_eq!(titles(&all), vec!["ok"]);
+        assert_eq!(all.warnings.len(), 1);
+        assert!(all.warnings[0].starts_with("プロジェクト「壊れ」を読み込めませんでした: "));
+        let json = serde_json::to_value(&all).unwrap();
+        assert_eq!(json["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(json["warnings"].as_array().unwrap().len(), 1);
+
+        let mut query = q(TaskViewKind::All);
+        query.project = Some("仕事".into());
+        let ok = f.svc.list_tasks(&query).unwrap();
+        assert!(ok.warnings.is_empty());
+        assert!(
+            serde_json::to_value(&ok)
+                .unwrap()
+                .get("warnings")
+                .is_none()
+        );
+        query.project = Some("壊れ".into());
+        assert!(f.svc.list_tasks(&query).is_err());
     }
 
     #[test]

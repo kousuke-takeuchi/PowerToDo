@@ -204,6 +204,9 @@ async fn initialize_and_list_tools() {
     let mut values = collect_enum(&lt["inputSchema"], view);
     values.sort();
     assert_eq!(values, ["all", "overdue", "today", "upcoming"]);
+    let ud = tools.iter().find(|t| t["name"] == "update_doc").unwrap();
+    assert!(ud["inputSchema"]["properties"]["base_updated"].is_object());
+    assert!(ud["description"].as_str().unwrap().contains("base_updated"));
     let ut = tools.iter().find(|t| t["name"] == "update_task").unwrap();
     for field in ["clear", "labels"] {
         let f = &ut["inputSchema"]["properties"][field];

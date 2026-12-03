@@ -185,6 +185,9 @@ pub struct UpdateDocParams {
     pub project: String,
     /// ドキュメントの id。
     pub id: String,
+    /// read_doc が返した updated の値。直す前に読んだ版を示す。
+    #[serde(default)]
+    pub base_updated: Option<String>,
     /// 新しい題名。
     #[serde(default)]
     pub title: Option<String>,
@@ -257,7 +260,7 @@ impl PowerToDoTools {
     #[tool(
         name = "list_projects",
         title = "プロジェクトの一覧",
-        description = "プロジェクトの一覧を、セクション、未完了のタスク数、お気に入り、受信箱、アーカイブ済みかどうかとともに返します。",
+        description = "プロジェクトの一覧を、セクション、未完了のタスク数、お気に入り、受信箱、アーカイブ済みかどうかとともに返します。ファイルを読み込めなかったプロジェクトには loadError が付きます。",
         annotations(title = "プロジェクトの一覧", read_only_hint = true)
     )]
     async fn list_projects(&self) -> Result<CallToolResult, ErrorData> {
@@ -267,7 +270,7 @@ impl PowerToDoTools {
     #[tool(
         name = "list_tasks",
         title = "タスクの一覧",
-        description = "タスクを一覧にします。view は today (今日)、overdue (期限切れ)、upcoming (これから)、all (すべて)。today、overdue、upcoming は未完了のタスクだけを返し、include_done は view が all のときだけ効きます。project、section、label で絞れます。",
+        description = "タスクを一覧にします。view は today (今日)、overdue (期限切れ)、upcoming (これから)、all (すべて)。today、overdue、upcoming は未完了のタスクだけを返し、include_done は view が all のときだけ効きます。project、section、label で絞れます。結果は {tasks, warnings} で、読み込めなかったプロジェクトがあると warnings に書かれ、そのタスクは tasks に入りません。",
         annotations(title = "タスクの一覧", read_only_hint = true)
     )]
     async fn list_tasks(
@@ -463,7 +466,7 @@ impl PowerToDoTools {
     #[tool(
         name = "update_doc",
         title = "ドキュメントを直す",
-        description = "ドキュメントの題名か本文を直します。body を渡すと本文全体が置き換わります。title と body のどちらかは要ります。",
+        description = "ドキュメントの題名か本文を直します。body を渡すと本文全体が置き換わります。title と body のどちらかは要ります。直す前に read_doc で読み、返された updated を base_updated に渡してください。読んだあとにほかの場所で直されていると、上書きせず、競合として別のドキュメントに残します。",
         annotations(
             title = "ドキュメントを直す",
             read_only_hint = false,
@@ -475,7 +478,7 @@ impl PowerToDoTools {
         Parameters(p): Parameters<UpdateDocParams>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run("update_doc", move |s| {
-            s.update_doc(&p.project, &p.id, p.title, p.body)
+            s.update_doc(&p.project, &p.id, p.base_updated, p.title, p.body)
         })
         .await
     }
