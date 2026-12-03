@@ -1,0 +1,74 @@
+name: MCP server release
+
+# Builds powertodo-mcp for the owner's Raspberry Pi (Debian 12 bookworm, arm64, glibc 2.36)
+# and attaches it to a release `mcp-v<version>`. Never marked latest: the app's updater
+# reads releases/latest/download/latest.json, which must stay the app's.
+
+on:
+  push:
+    tags: ["mcp-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. mcp-v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config binutils
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - id: meta
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          # The version line of the [package] section only (a dependency table could carry its own).
+          VERSION="$(awk '/^\[/{p=($0=="[package]")} p && /^version = /{gsub(/^version = "|"$/,""); print; exit}' src-tauri/mcp/Cargo.toml)"
+          [ -n "$VERSION" ] || { echo "no version in src-tauri/mcp/Cargo.toml" >&2; exit 1; }
+          [ "$TAG" = "mcp-v$VERSION" ] || { echo "tag $TAG does not match powertodo-mcp $VERSION" >&2; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: cargo build --release --locked --manifest-path src-tauri/Cargo.toml -p powertodo-mcp
+      - name: glibc check (Debian 12 has 2.36)
+        shell: bash
+        run: |
+          MAX="$(objdump -T src-tauri/target/release/powertodo-mcp | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)"
+          echo "highest: $MAX"
+          [ "$(printf '%s\n' "$MAX" GLIBC_2.36 | sort -V | tail -1)" = "GLIBC_2.36" ] || { echo "needs $MAX > 2.36" >&2; exit 1; }
+      - name: package
+        shell: bash
+        run: |
+          NAME="powertodo-mcp-${{ steps.meta.outputs.version }}-aarch64-linux-gnu"
+          mkdir -p "dist/$NAME" && cp src-tauri/target/release/powertodo-mcp "dist/$NAME/"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+          (cd dist && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcp
+          path: dist/*.tar.gz*
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mcp
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --notes "powertodo-mcp for Raspberry Pi (Debian 12, arm64)." --latest=false
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
