@@ -408,6 +408,7 @@ impl Service {
         let place = QuickAddPlace {
             section: req.section.clone(),
             parent_no: req.parent_no,
+            note: req.note.clone(),
         };
         self.write_projects_with(
             // The project the task lands in (a `#project` in the text wins) decides what to
@@ -426,20 +427,7 @@ impl Service {
             },
             |s| {
                 let out = quick_add_into(s, &text, &default, place, today)?;
-                let project = out.view.project.name.clone();
-                let mut view = out.view;
-                if let Some(note) = req.note.clone() {
-                    // If this fails after the task was created, the task is kept (it is
-                    // saved and synced anyway) and the error is returned.
-                    view = s.update_task(
-                        &project,
-                        out.no,
-                        TaskPatch {
-                            note: Some(Some(note)),
-                            ..Default::default()
-                        },
-                    )?;
-                }
+                let view = out.view;
                 view.tasks
                     .into_iter()
                     .find(|t| t.no == out.no)
