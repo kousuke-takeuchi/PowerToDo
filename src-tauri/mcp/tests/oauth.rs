@@ -66,10 +66,8 @@ async fn start_in(
             PUBLIC.into(),
             hash_passphrase(hash_of).unwrap(),
         );
-        let state = AuthState::open(&root.join("state"), cfg, || {
-            chrono::Utc::now().timestamp()
-        })
-        .unwrap();
+        let state =
+            AuthState::open(&root.join("state"), cfg, || chrono::Utc::now().timestamp()).unwrap();
         Some(Arc::new(Mutex::new(state)))
     } else {
         None
