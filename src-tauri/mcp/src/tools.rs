@@ -200,6 +200,37 @@ fn kind_of(e: &AppError) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+/// Turns what a blocking call gave back into the tool result. A panic or cancelled task and a
+/// value that cannot be written as JSON are tool errors too (not protocol errors), with a short
+/// Japanese text and no internal detail; the log line carries no payload.
+fn outcome<T: Serialize>(
+    name: &str,
+    joined: Result<AppResult<T>, tokio::task::JoinError>,
+    ms: u128,
+) -> CallToolResult {
+    let fail = |text: &str| CallToolResult::error(vec![ContentBlock::text(text)]);
+    match joined {
+        Err(_) => {
+            eprintln!("tool={name} err=panic ms={ms}");
+            fail("内部エラーが起きました")
+        }
+        Ok(Err(e)) => {
+            eprintln!("tool={name} err={} ms={ms}", kind_of(&e));
+            fail(&e.to_string())
+        }
+        Ok(Ok(value)) => match serde_json::to_string(&value) {
+            Ok(text) => {
+                eprintln!("tool={name} ok ms={ms}");
+                CallToolResult::success(vec![ContentBlock::text(text)])
+            }
+            Err(_) => {
+                eprintln!("tool={name} err=serialize ms={ms}");
+                fail("結果を返せませんでした")
+            }
+        },
+    }
+}
+
 #[tool_router]
 impl PowerToDoTools {
     pub fn new(service: Arc<Service>) -> Self {
@@ -220,25 +251,7 @@ impl PowerToDoTools {
         let started = Instant::now();
         let joined = tokio::task::spawn_blocking(move || f(&service)).await;
         let ms = started.elapsed().as_millis();
-        let result = joined.map_err(|e| {
-            eprintln!("tool={name} err=panic ms={ms}");
-            ErrorData::internal_error(format!("内部エラー: {e}"), None)
-        })?;
-        match result {
-            Ok(value) => {
-                let text = serde_json::to_string(&value).map_err(|e| {
-                    ErrorData::internal_error(format!("結果を JSON にできません: {e}"), None)
-                })?;
-                eprintln!("tool={name} ok ms={ms}");
-                Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
-            }
-            Err(e) => {
-                eprintln!("tool={name} err={} ms={ms}", kind_of(&e));
-                Ok(CallToolResult::error(vec![ContentBlock::text(
-                    e.to_string(),
-                )]))
-            }
-        }
+        Ok(outcome(name, joined, ms))
     }
 
     #[tool(
@@ -309,7 +322,7 @@ impl PowerToDoTools {
         annotations(
             title = "タスクを足す",
             read_only_hint = false,
-            destructive_hint = false
+            destructive_hint = true
         )
     )]
     async fn add_task(
@@ -384,7 +397,7 @@ impl PowerToDoTools {
         annotations(
             title = "コメントを足す",
             read_only_hint = false,
-            destructive_hint = false
+            destructive_hint = true
         )
     )]
     async fn add_comment(
@@ -434,7 +447,7 @@ impl PowerToDoTools {
         annotations(
             title = "ドキュメントを作る",
             read_only_hint = false,
-            destructive_hint = false
+            destructive_hint = true
         )
     )]
     async fn create_doc(
@@ -474,3 +487,61 @@ impl PowerToDoTools {
     instructions = "PowerToDo のタスクとドキュメントを読み書きします。日付は YYYY-MM-DD、時刻は HH:MM。タスクは project と no で指します。"
 )]
 impl ServerHandler for PowerToDoTools {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_of(r: &CallToolResult) -> String {
+        r.content[0].as_text().map(|t| t.text.clone()).unwrap()
+    }
+
+    struct Unserializable;
+    impl Serialize for Unserializable {
+        fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+            Err(serde::ser::Error::custom("boom"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_the_blocking_task_is_a_tool_error() {
+        let joined =
+            tokio::task::spawn_blocking(|| -> AppResult<u8> { panic!("inner detail") }).await;
+        let r = outcome("t", joined, 1);
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(text_of(&r), "内部エラーが起きました");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_task_is_a_tool_error() {
+        let handle = tokio::task::spawn(std::future::pending::<AppResult<u8>>());
+        handle.abort();
+        let r = outcome("t", handle.await, 1);
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(text_of(&r), "内部エラーが起きました");
+    }
+
+    #[test]
+    fn a_serialization_failure_is_a_tool_error() {
+        let r = outcome("t", Ok(Ok(Unserializable)), 1);
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(text_of(&r), "結果を返せませんでした");
+    }
+
+    #[test]
+    fn app_errors_and_values_map_as_before() {
+        let e = outcome::<u8>(
+            "t",
+            Ok(Err(AppError::NotFound {
+                message: "見つかりません".into(),
+            })),
+            1,
+        );
+        assert_eq!(
+            (e.is_error, text_of(&e).as_str()),
+            (Some(true), "見つかりません")
+        );
+        let ok = outcome("t", Ok(Ok(5u8)), 1);
+        assert_eq!((ok.is_error, text_of(&ok).as_str()), (Some(false), "5"));
+    }
+}

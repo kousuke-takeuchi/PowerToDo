@@ -93,6 +93,8 @@ impl Server {
             .await
             .unwrap();
         assert!(res.status().is_success(), "{method}: {}", res.status());
+        let ct = res.headers()["content-type"].to_str().unwrap().to_owned();
+        assert!(ct.starts_with("application/json"), "{method}: {ct}");
         res.json().await.unwrap()
     }
 
@@ -102,6 +104,36 @@ impl Server {
             .await;
         v["result"].clone()
     }
+}
+
+/// The enum values of a property schema, following a `$ref` into `$defs` when there is one.
+fn collect_enum(root: &Value, prop: &Value) -> Vec<String> {
+    let mut node = prop.clone();
+    if let Some(r) = prop["$ref"]
+        .as_str()
+        .or_else(|| prop["allOf"][0]["$ref"].as_str())
+    {
+        node = root[r.trim_start_matches("#/").split('/').next().unwrap()]
+            [r.rsplit('/').next().unwrap()]
+        .clone();
+    }
+    let mut out = vec![];
+    if let Some(a) = node["enum"].as_array() {
+        out.extend(a.iter().map(|v| v.as_str().unwrap().to_owned()));
+    }
+    for k in ["oneOf", "anyOf"] {
+        if let Some(a) = node[k].as_array() {
+            for v in a {
+                if let Some(c) = v["const"].as_str() {
+                    out.push(c.to_owned());
+                }
+                if let Some(e) = v["enum"].as_array() {
+                    out.extend(e.iter().map(|x| x.as_str().unwrap().to_owned()));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn text(result: &Value) -> &str {
@@ -160,18 +192,26 @@ async fn initialize_and_list_tools() {
         match name {
             "list_projects" | "list_tasks" | "search_tasks" | "get_task" | "list_docs"
             | "read_doc" => assert_eq!(a["readOnlyHint"], true, "{name}"),
-            "update_task" | "complete_task" | "update_doc" => {
-                assert_eq!(a["destructiveHint"], true, "{name}");
-                assert_eq!(a["readOnlyHint"], false, "{name}");
-            }
             _ => {
-                assert_eq!(a["destructiveHint"], false, "{name}");
+                assert_eq!(a["destructiveHint"], true, "{name}");
                 assert_eq!(a["readOnlyHint"], false, "{name}");
             }
         }
     }
     let lt = tools.iter().find(|t| t["name"] == "list_tasks").unwrap();
     assert!(lt["description"].as_str().unwrap().contains("include_done"));
+    let view = &lt["inputSchema"]["properties"]["view"];
+    let mut values = collect_enum(&lt["inputSchema"], view);
+    values.sort();
+    assert_eq!(values, ["all", "overdue", "today", "upcoming"]);
+    let ut = tools.iter().find(|t| t["name"] == "update_task").unwrap();
+    for field in ["clear", "labels"] {
+        let f = &ut["inputSchema"]["properties"][field];
+        assert!(
+            f.to_string().contains("\"array\""),
+            "update_task.{field}: {f}"
+        );
+    }
 }
 
 #[tokio::test]
