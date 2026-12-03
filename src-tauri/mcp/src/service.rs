@@ -13,6 +13,8 @@ use powertodo_core::store::quick_add::{QuickAddPlace, quick_add_into};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::host::{locked, save_pass};
+
 pub type Store = Arc<Mutex<Option<ProjectStore>>>;
 
 /// Asks the sync engine for a sync after a save. The server wraps its `SyncEngine`; tests
@@ -105,14 +107,6 @@ pub struct Completed {
 }
 
 const COMMON: &str = "_common";
-
-fn locked(key: &str) -> AppError {
-    AppError::Locked {
-        message: format!(
-            "「{key}」はほかの場所で変更されています。PowerToDo のアプリで確かめてください"
-        ),
-    }
-}
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::Invalid {
@@ -347,38 +341,9 @@ impl Service {
                 }
             }
             let out = f(s);
-            let mut saved = false;
-            let mut save_err: Option<AppError> = None;
-            let mut names = s.dirty_projects();
-            if s.common_dirty() {
-                names.push(COMMON.to_string());
-            }
-            for name in names {
-                if s.is_held(&name) {
-                    continue;
-                }
-                if s.changed_on_disk(&name) {
-                    s.hold(&name);
-                    // Only the caller's own projects make this call fail.
-                    if keys.contains(&name) && save_err.is_none() {
-                        save_err = Some(locked(&name));
-                    }
-                    continue;
-                }
-                let r = if name == COMMON {
-                    s.save_common()
-                } else {
-                    s.save(&name)
-                };
-                match r {
-                    Ok(()) => saved = true,
-                    Err(e) => {
-                        if save_err.is_none() {
-                            save_err = Some(e);
-                        }
-                    }
-                }
-            }
+            // Only the caller's own projects make this call fail.
+            let pass = save_pass(s, |name| keys.iter().any(|k| k == name));
+            let (saved, save_err) = (pass.saved, pass.error);
             (out, saved, save_err)
         };
         if saved {

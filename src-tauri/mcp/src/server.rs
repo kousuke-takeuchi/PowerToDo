@@ -1,0 +1,228 @@
+//! Startup of the headless server.
+
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use chrono::{Local, NaiveDateTime};
+use powertodo_core::store::paths::Paths;
+use powertodo_core::store::project_store::ProjectStore;
+use powertodo_core::sync::PlanMode;
+use powertodo_core::sync::resolve::ResolveError;
+use powertodo_core::sync::state::BackendKind;
+use powertodo_core::sync::tls::install_crypto_provider;
+use powertodo_core::sync::webdav::{WebDavBackend, resolve_nas_url};
+use powertodo_core::sync::{RunOutcome, SyncEngine, SyncReason};
+
+use crate::config::Config;
+use crate::host::{HeadlessHost, save_dirty};
+use crate::service::{Service, Store, SyncRequester};
+
+pub fn is_loopback(addr: &SocketAddr) -> bool {
+    addr.ip().is_loopback()
+}
+
+/// A fresh data folder (no workbook in it) with a NAS: take the NAS's files before anything
+/// else, so the server starts from the shared data instead of an empty book.
+pub fn needs_initial_mirror(data_dir_had_xlsx: bool, nas_configured: bool) -> bool {
+    !data_dir_had_xlsx && nas_configured
+}
+
+/// An IP literal as it is, otherwise the first address the system resolver gives.
+pub fn resolve_host(host: &str) -> Result<IpAddr, ResolveError> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(ip);
+    }
+    (host, 0)
+        .to_socket_addrs()
+        .map_err(|e| ResolveError::Failed(e.to_string()))?
+        .next()
+        .map(|a| a.ip())
+        .ok_or_else(|| ResolveError::Failed(format!("{host} のアドレスが見つかりません")))
+}
+
+struct EngineRequester(SyncEngine);
+
+impl SyncRequester for EngineRequester {
+    fn after_save(&self) {
+        self.0.request(SyncReason::AfterSave);
+    }
+}
+
+/// Used without a NAS: nothing to sync.
+struct NoSync;
+
+impl SyncRequester for NoSync {
+    fn after_save(&self) {}
+}
+
+fn has_xlsx(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("xlsx"))
+        })
+    })
+}
+
+fn now() -> NaiveDateTime {
+    Local::now().naive_local()
+}
+
+pub async fn run(config: Config) -> Result<(), String> {
+    install_crypto_provider();
+    if !is_loopback(&config.listen) {
+        return Err(format!(
+            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: {}",
+            config.listen
+        ));
+    }
+    std::fs::create_dir_all(&config.state_dir).map_err(|e| {
+        format!(
+            "状態のフォルダを作れません ({}): {e}",
+            config.state_dir.display()
+        )
+    })?;
+    let had_xlsx = has_xlsx(&config.data_dir);
+    let mut project_store = ProjectStore::open(Paths::new(config.data_dir.clone()), now, true)
+        .map_err(|e| format!("データフォルダを開けません: {e}"))?;
+    if let Err(e) = save_dirty(&mut project_store) {
+        eprintln!("起動時の保存に失敗しました: {e}");
+    }
+    let store: Store = Arc::new(Mutex::new(Some(project_store)));
+
+    let engine = SyncEngine::new(config.state_dir.clone());
+    let host = Arc::new(HeadlessHost::new(store.clone()));
+    let sync: Arc<dyn SyncRequester> = match &config.nas {
+        Some(nas) => {
+            let resolved = resolve_nas_url(&nas.url, resolve_host)
+                .map_err(|e| format!("NAS の URL を使えません: {e:?}"))?;
+            let backend = WebDavBackend::new(
+                resolved,
+                nas.user.clone(),
+                nas.password.clone(),
+                nas.proxy.clone(),
+            )
+            .map_err(|e| format!("NAS につなげません: {e}"))?;
+            // The engine runs nothing without a target, so the target is set first; the run
+            // that `set_backend` asks for waits for the loop, which starts after the mirror.
+            engine.set_backend(Some(Arc::new(backend)), BackendKind::Nas, &nas.url);
+            if needs_initial_mirror(had_xlsx, true) {
+                eprintln!("データフォルダが空なので、NAS の内容を取り込みます");
+                let report = engine
+                    .run_mirror(host.as_ref(), PlanMode::MirrorRemote)
+                    .await;
+                eprintln!(
+                    "取り込み: {:?} (ダウンロード {}、失敗 {})",
+                    report.outcome,
+                    report.downloaded.len(),
+                    report.failed.len()
+                );
+                if report.outcome != RunOutcome::Done || !report.failed.is_empty() {
+                    return Err(format!(
+                        "NAS の内容を取り込めませんでした: {:?} {:?}",
+                        report.outcome, report.failed
+                    ));
+                }
+            }
+            tokio::spawn(engine.clone().run_loop(host.clone()));
+            Arc::new(EngineRequester(engine.clone()))
+        }
+        None => {
+            eprintln!("NAS が未設定なので同期しません");
+            Arc::new(NoSync)
+        }
+    };
+    let _service = Arc::new(Service::new(store, sync, config.author.clone()));
+
+    // The router comes with the HTTP layer; until then the port is bound and nothing answers.
+    let listener = tokio::net::TcpListener::bind(config.listen)
+        .await
+        .map_err(|e| format!("{} で待ち受けられません: {e}", config.listen))?;
+    eprintln!(
+        "待ち受け中: {}",
+        listener.local_addr().unwrap_or(config.listen)
+    );
+    shutdown_signal().await;
+    eprintln!("終了します");
+    drop(listener);
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = ctrl_c => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => ctrl_c.await,
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addr(s: &str) -> SocketAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn loopback_addresses() {
+        assert!(is_loopback(&addr("127.0.0.1:8787")));
+        assert!(is_loopback(&addr("127.1.2.3:1")));
+        assert!(is_loopback(&addr("[::1]:8787")));
+        assert!(!is_loopback(&addr("0.0.0.0:8787")));
+        assert!(!is_loopback(&addr("[::]:8787")));
+        assert!(!is_loopback(&addr("192.168.1.10:8787")));
+    }
+
+    #[test]
+    fn initial_mirror_only_for_a_fresh_folder_with_a_nas() {
+        assert!(needs_initial_mirror(false, true));
+        assert!(!needs_initial_mirror(true, true));
+        assert!(!needs_initial_mirror(false, false));
+        assert!(!needs_initial_mirror(true, false));
+    }
+
+    #[test]
+    fn resolve_host_passes_ip_literals_and_resolves_names() {
+        assert_eq!(
+            resolve_host("127.0.0.1").unwrap(),
+            "127.0.0.1".parse::<IpAddr>().unwrap()
+        );
+        assert!(resolve_host("localhost").is_ok());
+        assert!(resolve_host("no-such-host.invalid").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_non_loopback_listen_address_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config {
+            data_dir: tmp.path().join("data"),
+            state_dir: tmp.path().join("state"),
+            listen: addr("0.0.0.0:0"),
+            author: "Claude".into(),
+            nas: None,
+        };
+        let e = run(config).await.unwrap_err();
+        assert_eq!(
+            e,
+            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: 0.0.0.0:0"
+        );
+        // Nothing was created before the refusal.
+        assert!(!tmp.path().join("state").exists());
+    }
+}
