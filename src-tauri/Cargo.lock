@@ -3513,6 +3513,7 @@ dependencies = [
  "powertodo-core",
  "reqwest",
  "rmcp",
+ "rmcp-macros",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -3879,9 +3880,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp-macros"
-version = "3.12.1"
+version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "770b1a7541a18229dcd4a79c60ef01b0ac44b6559cc93bb1b379df1eaf6cffa4"
+checksum = "3598e3f36f4af2b5219b133baf7d97a2197039225adc3d4acf3dd8805b5a2aef"
 dependencies = [
  "darling",
  "proc-macro2",

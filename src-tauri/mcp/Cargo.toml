@@ -25,6 +25,8 @@ tokio = { version = "=1.53.3", features = ["rt-multi-thread", "macros", "net", "
 
 # Newest 0.8.x on or before 2026-11-19 (0.8.9, 2026-04-14).
 axum = "=0.8.9"
+# rmcp-macros 3.12.x was published after the 2026-11-19 cut-off; keep it at rmcp's own release.
+rmcp-macros = "=3.11.0"
 rmcp = { version = "=3.11.0", features = ["server", "macros", "transport-streamable-http-server"] }
 
 [dev-dependencies]
