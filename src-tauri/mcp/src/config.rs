@@ -1,12 +1,23 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct NasConfig {
     pub url: String,
     pub user: String,
     pub password: String,
     pub proxy: Option<String>,
+}
+
+impl std::fmt::Debug for NasConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NasConfig")
+            .field("url", &self.url)
+            .field("user", &self.user)
+            .field("password", &"***")
+            .field("proxy", &self.proxy)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,5 +175,18 @@ mod tests {
             cfg(&v).unwrap().nas.unwrap().proxy.as_deref(),
             Some("socks5h://127.0.0.1:1055")
         );
+    }
+
+    #[test]
+    fn nas_debug_hides_the_password() {
+        let n = NasConfig {
+            url: "https://nas".into(),
+            user: "u".into(),
+            password: "s3cret".into(),
+            proxy: None,
+        };
+        let shown = format!("{n:?}");
+        assert!(!shown.contains("s3cret"), "{shown}");
+        assert!(shown.contains("password: \"***\""), "{shown}");
     }
 }

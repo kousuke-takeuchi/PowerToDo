@@ -1,14 +1,15 @@
-//! The tools' logic over `ProjectStore`. This file has the read side; writes come later.
+//! The tools' logic over `ProjectStore`: the read side, and the write side with immediate saves.
 
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, FixedOffset, Local, NaiveDate};
+use chrono::{DateTime, FixedOffset, Local, NaiveDate, NaiveTime};
 use powertodo_core::domain::search::{self, Hit};
-use powertodo_core::domain::{Task, views};
+use powertodo_core::domain::{INBOX, Priority, Task, TaskPatch, recurrence, views};
 use powertodo_core::error::{AppError, AppResult};
-use powertodo_core::store::comments::{self, Comment};
+use powertodo_core::store::comments::{self, Comment, Line, Op};
 use powertodo_core::store::docs::{self, Doc, DocSummary};
 use powertodo_core::store::project_store::ProjectStore;
+use powertodo_core::store::quick_add::{QuickAddPlace, quick_add_into};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,12 +26,9 @@ type NowFn = Arc<dyn Fn() -> DateTime<FixedOffset> + Send + Sync>;
 
 pub struct Service {
     store: Store,
-    #[allow(dead_code)] // used by the write side
     sync: Arc<dyn SyncRequester>,
-    #[allow(dead_code)] // used by the write side
     author: String,
     today: TodayFn,
-    #[allow(dead_code)] // used by the write side
     now: NowFn,
 }
 
@@ -70,6 +68,60 @@ pub struct TaskDetail {
     pub task: Task,
     pub subtasks: Vec<Task>,
     pub comments: Vec<Comment>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AddTask {
+    pub text: String,
+    pub project: Option<String>,
+    pub section: Option<String>,
+    pub parent_no: Option<u32>,
+    pub note: Option<String>,
+}
+
+/// Fields to set; `clear` names fields to empty. A field left out stays as it is.
+#[derive(Debug, Clone, Default)]
+pub struct TaskChanges {
+    pub title: Option<String>,
+    pub due: Option<String>,
+    pub due_time: Option<String>,
+    pub start: Option<String>,
+    pub priority: Option<u8>,
+    pub labels: Option<Vec<String>>,
+    pub note: Option<String>,
+    pub rrule: Option<String>,
+    /// Any of "due", "due_time", "start", "note", "rrule", "labels".
+    pub clear: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Completed {
+    pub task: Task,
+    /// A recurring task moved on to its next date instead of finishing.
+    pub advanced: bool,
+    pub next_due: Option<NaiveDate>,
+    pub warnings: Vec<String>,
+}
+
+const COMMON: &str = "_common";
+
+fn locked(key: &str) -> AppError {
+    AppError::Locked {
+        message: format!(
+            "「{key}」はほかの場所で変更されています。PowerToDo のアプリで確かめてください"
+        ),
+    }
+}
+
+fn invalid(message: impl Into<String>) -> AppError {
+    AppError::Invalid {
+        message: message.into(),
+    }
+}
+
+fn now_ms(now: &DateTime<FixedOffset>) -> u64 {
+    now.timestamp_millis().max(0) as u64
 }
 
 fn not_found(message: String) -> AppError {
@@ -210,7 +262,8 @@ impl Service {
 
     pub fn get_task(&self, project: &str, no: u32) -> AppResult<TaskDetail> {
         self.with_store(|s| {
-            let view = s.view(project).map_err(|_| project_not_found(project))?;
+            Self::require_project(s, project)?;
+            let view = s.view(project)?;
             let task = view
                 .tasks
                 .iter()
@@ -250,6 +303,323 @@ impl Service {
         })
     }
 
+    /// Every xlsx write goes through here. Under the store lock: refuse a project that is
+    /// held, pick up an outside change to a clean project, run `f`, then save whatever is
+    /// dirty right away (refusing to overwrite a file that changed behind our back). The
+    /// sync request goes out after the lock is released.
+    fn write_projects<T>(
+        &self,
+        keys: &[&str],
+        f: impl FnOnce(&mut ProjectStore) -> AppResult<T>,
+    ) -> AppResult<T> {
+        let (out, saved) = {
+            let mut guard = self.store.lock().unwrap_or_else(|e| e.into_inner());
+            let s = guard
+                .as_mut()
+                .ok_or_else(|| invalid("データフォルダを開いていません"))?;
+            for key in keys {
+                if s.is_held(key) {
+                    return Err(locked(key));
+                }
+                let dirty = if *key == COMMON {
+                    s.common_dirty()
+                } else {
+                    s.dirty_projects().iter().any(|d| d == key)
+                };
+                if !dirty && s.changed_on_disk(key) {
+                    if *key == COMMON {
+                        s.reload_common()?;
+                    } else {
+                        s.reload_external(key)?;
+                    }
+                }
+            }
+            let out = f(s);
+            let mut saved = false;
+            for name in s.dirty_projects() {
+                if s.changed_on_disk(&name) {
+                    s.hold(&name);
+                    return Err(locked(&name));
+                }
+                s.save(&name)?;
+                saved = true;
+            }
+            if s.common_dirty() {
+                if s.changed_on_disk(COMMON) {
+                    s.hold(COMMON);
+                    return Err(locked(COMMON));
+                }
+                s.save_common()?;
+                saved = true;
+            }
+            (out, saved)
+        };
+        if saved {
+            self.sync.after_save();
+        }
+        out
+    }
+
+    pub fn add_task(&self, req: AddTask) -> AppResult<Task> {
+        let text = req.text.trim().to_string();
+        if text.is_empty() {
+            return Err(invalid("タスクの名前が空です"));
+        }
+        let today = (self.today)();
+        let default = req.project.clone().unwrap_or_else(|| INBOX.to_string());
+        // The project the task lands in (a `#project` in the text wins) decides what to lock.
+        let target = self.with_store(|s| {
+            if req.project.is_some() {
+                Self::require_project(s, &default)?;
+            }
+            let parsed = powertodo_core::store::quick_add::parse_quick_add_in(s, &text, today);
+            let t = parsed.project.unwrap_or(default.clone());
+            Ok(if s.is_archived(&t) {
+                INBOX.to_string()
+            } else {
+                t
+            })
+        })?;
+        let place = QuickAddPlace {
+            section: req.section.clone(),
+            parent_no: req.parent_no,
+        };
+        self.write_projects(&[target.as_str()], |s| {
+            let out = quick_add_into(s, &text, &default, place, today)?;
+            let project = out.view.project.name.clone();
+            let mut view = out.view;
+            if let Some(note) = req.note.clone() {
+                view = s.update_task(
+                    &project,
+                    out.no,
+                    TaskPatch {
+                        note: Some(Some(note)),
+                        ..Default::default()
+                    },
+                )?;
+            }
+            view.tasks
+                .into_iter()
+                .find(|t| t.no == out.no)
+                .ok_or_else(|| invalid("追加したタスクが見つかりません"))
+        })
+    }
+
+    pub fn update_task(&self, project: &str, no: u32, changes: TaskChanges) -> AppResult<Task> {
+        let patch = self.build_patch(&changes)?;
+        self.write_projects(&[project], |s| {
+            let view = s.update_task(project, no, patch)?;
+            view.tasks
+                .into_iter()
+                .find(|t| t.no == no)
+                .ok_or_else(|| not_found(format!("タスク {project} #{no} が見つかりません")))
+        })
+    }
+
+    /// Turns the request into a patch; every check happens here, before anything changes.
+    fn build_patch(&self, c: &TaskChanges) -> AppResult<TaskPatch> {
+        const CLEARABLE: [&str; 6] = ["due", "due_time", "start", "note", "rrule", "labels"];
+        for name in &c.clear {
+            if !CLEARABLE.contains(&name.as_str()) {
+                return Err(invalid(format!(
+                    "clear に指定できない項目です: {name}(使えるのは {})",
+                    CLEARABLE.join(", ")
+                )));
+            }
+        }
+        let clears = |n: &str| c.clear.iter().any(|x| x == n);
+        for (name, set) in [
+            ("due", c.due.is_some()),
+            ("due_time", c.due_time.is_some()),
+            ("start", c.start.is_some()),
+            ("note", c.note.is_some()),
+            ("rrule", c.rrule.is_some()),
+            ("labels", c.labels.is_some()),
+        ] {
+            if set && clears(name) {
+                return Err(invalid(format!(
+                    "{name} は設定と clear を同時に指定できません"
+                )));
+            }
+        }
+        let date = |label: &str, v: &str| {
+            NaiveDate::parse_from_str(v, "%Y-%m-%d")
+                .map_err(|_| invalid(format!("{label}は YYYY-MM-DD の形で指定してください: {v}")))
+        };
+        let mut patch = TaskPatch {
+            title: c.title.clone(),
+            ..Default::default()
+        };
+        if let Some(p) = c.priority {
+            if !(1..=4).contains(&p) {
+                return Err(invalid("優先度は 1〜4 で指定してください"));
+            }
+            patch.priority = Some(Priority(p));
+        }
+        let due_time = match &c.due_time {
+            Some(v) => Some(
+                NaiveTime::parse_from_str(v, "%H:%M")
+                    .map_err(|_| invalid(format!("時刻は HH:MM の形で指定してください: {v}")))?,
+            ),
+            None => None,
+        };
+        if let Some(v) = &c.due {
+            patch.due = Some(Some(date("期限", v)?));
+        }
+        if let Some(v) = &c.start {
+            patch.start = Some(Some(date("開始日", v)?));
+        }
+        patch.due_time = due_time.map(Some);
+        if let Some(r) = &c.rrule {
+            recurrence::first_on_or_after(r, (self.today)(), due_time)
+                .map_err(|e| invalid(format!("繰り返しの書き方が正しくありません: {e}")))?;
+            patch.rrule = Some(Some(r.clone()));
+        }
+        patch.note = c.note.clone().map(Some);
+        patch.labels = c.labels.clone();
+        if clears("due") {
+            patch.due = Some(None);
+        }
+        if clears("due_time") {
+            patch.due_time = Some(None);
+        }
+        if clears("start") {
+            patch.start = Some(None);
+        }
+        if clears("note") {
+            patch.note = Some(None);
+        }
+        if clears("rrule") {
+            patch.rrule = Some(None);
+        }
+        if clears("labels") {
+            patch.labels = Some(Vec::new());
+        }
+        Ok(patch)
+    }
+
+    pub fn complete_task(&self, project: &str, no: u32, done: bool) -> AppResult<Completed> {
+        self.write_projects(&[project], |s| {
+            let view = s.complete_task(project, no, done)?;
+            let warnings = view.warnings.clone();
+            let task = view
+                .tasks
+                .into_iter()
+                .find(|t| t.no == no)
+                .ok_or_else(|| not_found(format!("タスク {project} #{no} が見つかりません")))?;
+            let advanced = done && task.progress < 100;
+            let next_due = if advanced { task.due } else { None };
+            Ok(Completed {
+                task,
+                advanced,
+                next_due,
+                warnings,
+            })
+        })
+    }
+
+    pub fn add_comment(&self, project: &str, no: u32, text: &str) -> AppResult<Comment> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(invalid("コメントが空です"));
+        }
+        let now = (self.now)();
+        let comment = self.with_store(|s| {
+            Self::require_project(s, project)?;
+            let view = s.view(project)?;
+            if !view.tasks.iter().any(|t| t.no == no) {
+                return Err(not_found(format!(
+                    "タスク {project} #{no} が見つかりません"
+                )));
+            }
+            let id = comments::new_id(now_ms(&now));
+            let line = Line {
+                id: id.clone(),
+                op: Op::Add,
+                target: None,
+                at: now.to_rfc3339(),
+                author: self.author.clone(),
+                text: Some(text.to_string()),
+                files: None,
+            };
+            comments::append(s.paths(), project, no, &line)?;
+            comments::read(s.paths(), project, no)?
+                .into_iter()
+                .rev()
+                .find(|c| c.id == id)
+                .ok_or_else(|| invalid("追加したコメントが見つかりません"))
+        })?;
+        self.sync.after_save();
+        Ok(comment)
+    }
+
+    pub fn create_doc(
+        &self,
+        project: &str,
+        title: &str,
+        body: &str,
+        section: Option<&str>,
+    ) -> AppResult<Doc> {
+        let now = (self.now)();
+        let doc = self.with_store(|s| {
+            Self::require_project(s, project)?;
+            docs::create(
+                s.paths(),
+                project,
+                section,
+                title,
+                body,
+                &self.author,
+                now,
+                now_ms(&now),
+            )
+        })?;
+        self.sync.after_save();
+        Ok(doc)
+    }
+
+    pub fn update_doc(
+        &self,
+        project: &str,
+        id: &str,
+        title: Option<String>,
+        body: Option<String>,
+    ) -> AppResult<docs::Saved> {
+        let base = self.read_doc(project, id)?.updated;
+        self.update_doc_from(project, id, &base, title, body)
+    }
+
+    /// `update_doc` on a given base version; split out so a stale base can be tested.
+    fn update_doc_from(
+        &self,
+        project: &str,
+        id: &str,
+        base_updated: &str,
+        title: Option<String>,
+        body: Option<String>,
+    ) -> AppResult<docs::Saved> {
+        let now = (self.now)();
+        let saved = self.with_store(|s| {
+            Self::require_project(s, project)?;
+            docs::save(
+                s.paths(),
+                project,
+                id,
+                base_updated,
+                docs::Edit {
+                    title,
+                    body,
+                    ..Default::default()
+                },
+                &self.author,
+                now,
+                now_ms(&now),
+            )
+        })?;
+        self.sync.after_save();
+        Ok(saved)
+    }
+
     fn require_project(s: &ProjectStore, project: &str) -> AppResult<()> {
         if s.summaries().iter().any(|x| x.name == project) {
             Ok(())
@@ -264,7 +634,6 @@ mod tests {
     use super::*;
     use chrono::{NaiveDateTime, TimeZone};
     use powertodo_core::domain::{Priority, TaskInput};
-    use powertodo_core::store::comments::{Line, Op};
     use powertodo_core::store::paths::Paths;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -312,6 +681,7 @@ mod tests {
         _tmp: tempfile::TempDir,
         paths: Paths,
         svc: Service,
+        rec: Arc<Recorder>,
     }
 
     /// Project 仕事: sections A and B; #1 overdue, #2 due today (labelled x), #3 in 3 days
@@ -340,13 +710,21 @@ mod tests {
         s.add_task("仕事", sub).unwrap();
         s.add_task("家", input("laundry", day(0))).unwrap();
         s.create_project("古い", "#999999").unwrap();
+        // Start from what is on disk, as the server does after startup.
+        for name in s.dirty_projects() {
+            s.save(&name).unwrap();
+        }
+        if s.common_dirty() {
+            s.save_common().unwrap();
+        }
         let store: Store = Arc::new(Mutex::new(Some(s)));
-        let svc = Service::new(store, Arc::new(Recorder::default()), "Claude".into())
-            .with_clock(today, now);
+        let rec = Arc::new(Recorder::default());
+        let svc = Service::new(store, rec.clone(), "Claude".into()).with_clock(today, now);
         Fixture {
             _tmp: tmp,
             paths,
             svc,
+            rec,
         }
     }
 
@@ -585,6 +963,543 @@ mod tests {
             f.svc.list_docs("ない", None),
             Err(AppError::NotFound { .. })
         ));
+    }
+
+    #[test]
+    fn upcoming_is_in_day_order() {
+        let f = fixture();
+        // No sorting here: the service must already return day order.
+        let dues: Vec<_> = f
+            .svc
+            .list_tasks(&q(TaskViewKind::Upcoming))
+            .unwrap()
+            .iter()
+            .map(|t| t.due)
+            .collect();
+        assert_eq!(dues, vec![day(0), day(0), day(3)]);
+    }
+
+    #[test]
+    fn get_task_subtasks_keep_their_order() {
+        let f = fixture();
+        {
+            let mut g = f.svc.store.lock().unwrap();
+            let mut second = input("sub2", None);
+            second.parent_no = Some(2);
+            g.as_mut().unwrap().add_task("仕事", second).unwrap();
+        }
+        let d = f.svc.get_task("仕事", 2).unwrap();
+        assert_eq!(titles(&d.subtasks), vec!["sub", "sub2"]);
+    }
+
+    #[test]
+    fn get_task_reports_a_load_error_as_itself() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(tmp.path());
+        {
+            let mut s = ProjectStore::open(paths.clone(), clock, true).unwrap();
+            s.create_project("壊れ", "#3b82f6").unwrap();
+            for name in s.dirty_projects() {
+                s.save(&name).unwrap();
+            }
+        }
+        std::fs::write(paths.project("壊れ").unwrap(), b"not an xlsx").unwrap();
+        let s = ProjectStore::open(paths, clock, false).unwrap();
+        assert!(
+            s.summaries()
+                .iter()
+                .any(|p| p.name == "壊れ" && p.load_error.is_some())
+        );
+        let svc = Service::new(
+            Arc::new(Mutex::new(Some(s))),
+            Arc::new(Recorder::default()),
+            "Claude".into(),
+        );
+        let e = svc.get_task("壊れ", 1).unwrap_err();
+        assert!(!matches!(e, AppError::NotFound { .. }), "{e:?}");
+        assert!(!e.to_string().contains("見つかりません"), "{e}");
+    }
+
+    // ---- write side ----
+
+    /// What a fresh open of the data folder sees.
+    fn reopened(f: &Fixture) -> ProjectStore {
+        ProjectStore::open(f.paths.clone(), clock, false).unwrap()
+    }
+
+    fn task_on_disk(f: &Fixture, project: &str, no: u32) -> Task {
+        reopened(f)
+            .view(project)
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|t| t.no == no)
+            .unwrap()
+    }
+
+    /// Nothing dirty in memory, one sync request, and the disk agrees.
+    fn assert_saved(f: &Fixture, requests: usize) {
+        let g = f.svc.store.lock().unwrap();
+        let s = g.as_ref().unwrap();
+        assert!(s.dirty_projects().is_empty(), "{:?}", s.dirty_projects());
+        assert!(!s.common_dirty());
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), requests);
+    }
+
+    fn add(text: &str) -> AddTask {
+        AddTask {
+            text: text.into(),
+            project: None,
+            section: None,
+            parent_no: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn add_task_plain_text_goes_to_the_inbox() {
+        let f = fixture();
+        let t = f.svc.add_task(add("牛乳を買う")).unwrap();
+        assert_eq!(t.project, INBOX);
+        assert_eq!(t.title, "牛乳を買う");
+        assert_saved(&f, 1);
+        assert_eq!(task_on_disk(&f, INBOX, t.no).title, "牛乳を買う");
+    }
+
+    #[test]
+    fn add_task_parses_project_due_priority_label() {
+        let f = fixture();
+        let t = f.svc.add_task(add("#仕事 報告書 明日 p1 @電話")).unwrap();
+        assert_eq!(t.project, "仕事");
+        assert_eq!(t.title, "報告書");
+        assert_eq!(t.due, day(1));
+        assert_eq!(t.priority, Priority(1));
+        assert_eq!(t.labels, vec!["電話"]);
+        assert_saved(&f, 1);
+        assert_eq!(task_on_disk(&f, "仕事", t.no).labels, vec!["電話"]);
+    }
+
+    #[test]
+    fn add_task_in_project_section_under_a_parent_with_a_note() {
+        let f = fixture();
+        let mut req = add("下書き");
+        req.project = Some("仕事".into());
+        req.section = Some("A".into());
+        req.parent_no = Some(3);
+        req.note = Some("メモです".into());
+        let t = f.svc.add_task(req).unwrap();
+        assert_eq!(t.project, "仕事");
+        assert_eq!(t.category.as_deref(), Some("A"));
+        assert_eq!(t.parent_no, Some(3));
+        assert_eq!(t.note.as_deref(), Some("メモです"));
+        assert_saved(&f, 1);
+        let disk = task_on_disk(&f, "仕事", t.no);
+        assert_eq!(disk.note.as_deref(), Some("メモです"));
+        assert_eq!(disk.parent_no, Some(3));
+    }
+
+    #[test]
+    fn add_task_empty_text_is_invalid() {
+        let f = fixture();
+        for text in ["", "   "] {
+            let e = f.svc.add_task(add(text)).unwrap_err();
+            assert!(matches!(e, AppError::Invalid { .. }));
+            assert_eq!(e.to_string(), "タスクの名前が空です");
+        }
+        assert_saved(&f, 0);
+    }
+
+    #[test]
+    fn update_task_each_field() {
+        let f = fixture();
+        let t = f
+            .svc
+            .update_task(
+                "仕事",
+                4,
+                TaskChanges {
+                    title: Some("new".into()),
+                    due: Some("2027-01-05".into()),
+                    due_time: Some("09:30".into()),
+                    start: Some("2027-01-01".into()),
+                    priority: Some(1),
+                    labels: Some(vec!["a".into(), "b".into()]),
+                    note: Some("n".into()),
+                    rrule: Some("FREQ=WEEKLY".into()),
+                    clear: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(t.title, "new");
+        assert_eq!(t.due, NaiveDate::from_ymd_opt(2027, 1, 5));
+        assert_eq!(t.due_time, NaiveTime::from_hms_opt(9, 30, 0));
+        assert_eq!(t.start, NaiveDate::from_ymd_opt(2027, 1, 1));
+        assert_eq!(t.priority, Priority(1));
+        assert_eq!(t.labels, vec!["a", "b"]);
+        assert_eq!(t.note.as_deref(), Some("n"));
+        assert_eq!(t.rrule.as_deref(), Some("FREQ=WEEKLY"));
+        assert_saved(&f, 1);
+        let disk = task_on_disk(&f, "仕事", 4);
+        assert_eq!(disk.title, "new");
+        assert_eq!(disk.labels, vec!["a", "b"]);
+        assert_eq!(disk.due, NaiveDate::from_ymd_opt(2027, 1, 5));
+    }
+
+    #[test]
+    fn clear_empties_a_field_and_leaving_it_out_keeps_it() {
+        let f = fixture();
+        // Task 2 has a due date and the label x.
+        let kept = f
+            .svc
+            .update_task(
+                "仕事",
+                2,
+                TaskChanges {
+                    title: Some("renamed".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(kept.due, day(0));
+        assert_eq!(kept.labels, vec!["x"]);
+        let cleared = f
+            .svc
+            .update_task(
+                "仕事",
+                2,
+                TaskChanges {
+                    clear: vec!["due".into(), "labels".into()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(cleared.due, None);
+        assert!(cleared.labels.is_empty());
+        assert_eq!(cleared.title, "renamed");
+        let disk = task_on_disk(&f, "仕事", 2);
+        assert_eq!(disk.due, None);
+        assert!(disk.labels.is_empty());
+    }
+
+    #[test]
+    fn update_task_rejects_bad_input_and_changes_nothing() {
+        let f = fixture();
+        let before = task_on_disk(&f, "仕事", 2);
+        let cases: Vec<(TaskChanges, &str)> = vec![
+            (
+                TaskChanges {
+                    title: Some("changed".into()),
+                    due: Some("2027-13-40".into()),
+                    ..Default::default()
+                },
+                "期限は YYYY-MM-DD",
+            ),
+            (
+                TaskChanges {
+                    start: Some("soon".into()),
+                    ..Default::default()
+                },
+                "開始日は YYYY-MM-DD",
+            ),
+            (
+                TaskChanges {
+                    due_time: Some("25:00".into()),
+                    ..Default::default()
+                },
+                "時刻は HH:MM",
+            ),
+            (
+                TaskChanges {
+                    priority: Some(5),
+                    ..Default::default()
+                },
+                "優先度は 1〜4",
+            ),
+            (
+                TaskChanges {
+                    priority: Some(0),
+                    ..Default::default()
+                },
+                "優先度は 1〜4",
+            ),
+            (
+                TaskChanges {
+                    rrule: Some("EVERY OTHER BLUE MOON".into()),
+                    ..Default::default()
+                },
+                "繰り返しの書き方が正しくありません",
+            ),
+            (
+                TaskChanges {
+                    clear: vec!["title".into()],
+                    ..Default::default()
+                },
+                "clear に指定できない項目です: title",
+            ),
+            (
+                TaskChanges {
+                    due: Some("2027-01-05".into()),
+                    clear: vec!["due".into()],
+                    ..Default::default()
+                },
+                "due は設定と clear を同時に指定できません",
+            ),
+        ];
+        for (changes, expected) in cases {
+            let e = f.svc.update_task("仕事", 2, changes).unwrap_err();
+            assert!(matches!(e, AppError::Invalid { .. }), "{e:?}");
+            assert!(e.to_string().contains(expected), "{e} vs {expected}");
+        }
+        assert_eq!(task_on_disk(&f, "仕事", 2), before);
+        assert_eq!(f.svc.get_task("仕事", 2).unwrap().task, before);
+        assert_saved(&f, 0);
+    }
+
+    #[test]
+    fn complete_and_undo() {
+        let f = fixture();
+        let c = f.svc.complete_task("仕事", 4, true).unwrap();
+        assert_eq!(c.task.progress, 100);
+        assert!(!c.advanced);
+        assert_eq!(c.next_due, None);
+        assert!(c.warnings.is_empty());
+        assert_saved(&f, 1);
+        assert_eq!(task_on_disk(&f, "仕事", 4).progress, 100);
+        let u = f.svc.complete_task("仕事", 4, false).unwrap();
+        assert_eq!(u.task.progress, 0);
+        assert!(!u.advanced);
+        assert_saved(&f, 2);
+        assert_eq!(task_on_disk(&f, "仕事", 4).progress, 0);
+    }
+
+    #[test]
+    fn completing_a_daily_task_advances_it() {
+        let f = fixture();
+        f.svc
+            .update_task(
+                "仕事",
+                2,
+                TaskChanges {
+                    rrule: Some("FREQ=DAILY".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let c = f.svc.complete_task("仕事", 2, true).unwrap();
+        assert!(c.advanced);
+        assert_eq!(c.next_due, day(1));
+        assert_eq!(c.task.progress, 0);
+        assert_saved(&f, 2);
+        let disk = task_on_disk(&f, "仕事", 2);
+        assert_eq!(disk.due, day(1));
+        assert_eq!(disk.progress, 0);
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(json["advanced"], true);
+        assert!(json["nextDue"].is_string());
+    }
+
+    /// Replaces `仕事`'s file with a different valid book, as Excel or a sync would.
+    fn replace_file_behind_the_store(f: &Fixture) -> Vec<u8> {
+        let other = tempfile::tempdir().unwrap();
+        let mut o = ProjectStore::open(Paths::new(other.path()), clock, true).unwrap();
+        o.create_project("仕事", "#3b82f6").unwrap();
+        o.add_task("仕事", input("from outside", day(5))).unwrap();
+        o.save("仕事").unwrap();
+        let src = Paths::new(other.path()).project("仕事").unwrap();
+        let dst = f.paths.project("仕事").unwrap();
+        std::fs::copy(src, &dst).unwrap();
+        std::fs::read(dst).unwrap()
+    }
+
+    #[test]
+    fn a_clean_project_changed_on_disk_is_reloaded_then_edited() {
+        let f = fixture();
+        replace_file_behind_the_store(&f);
+        let t = f
+            .svc
+            .update_task(
+                "仕事",
+                1,
+                TaskChanges {
+                    title: Some("edited".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        // Task 1 of the outside book, edited; the outside book's content survived the save.
+        assert_eq!(t.title, "edited");
+        let disk = reopened(&f).view("仕事").unwrap();
+        assert_eq!(disk.tasks.len(), 1);
+        assert_eq!(disk.tasks[0].title, "edited");
+        assert_saved(&f, 1);
+    }
+
+    #[test]
+    fn a_held_project_is_refused_and_the_file_is_untouched() {
+        let f = fixture();
+        let outside = replace_file_behind_the_store(&f);
+        f.svc.store.lock().unwrap().as_mut().unwrap().hold("仕事");
+        let e = f
+            .svc
+            .update_task(
+                "仕事",
+                1,
+                TaskChanges {
+                    title: Some("edited".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(e, AppError::Locked { .. }));
+        assert_eq!(
+            e.to_string(),
+            "「仕事」はほかの場所で変更されています。PowerToDo のアプリで確かめてください"
+        );
+        assert_eq!(
+            std::fs::read(f.paths.project("仕事").unwrap()).unwrap(),
+            outside
+        );
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn unsaved_edits_and_an_outside_change_hold_the_project_instead_of_overwriting() {
+        let f = fixture();
+        // An unsaved edit in memory, then the file changes behind the store.
+        f.svc
+            .store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .add_task("仕事", input("unsaved", None))
+            .unwrap();
+        let outside = replace_file_behind_the_store(&f);
+        let e = f
+            .svc
+            .update_task(
+                "仕事",
+                1,
+                TaskChanges {
+                    title: Some("edited".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(e, AppError::Locked { .. }));
+        assert_eq!(
+            std::fs::read(f.paths.project("仕事").unwrap()).unwrap(),
+            outside
+        );
+        assert!(
+            f.svc
+                .store
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .is_held("仕事")
+        );
+        // A later write is refused up front.
+        assert!(matches!(
+            f.svc.complete_task("仕事", 1, true),
+            Err(AppError::Locked { .. })
+        ));
+    }
+
+    #[test]
+    fn add_comment_by_claude_shows_in_get_task() {
+        let f = fixture();
+        let c = f.svc.add_comment("仕事", 2, "  進めます  ").unwrap();
+        assert_eq!(c.author, "Claude");
+        assert_eq!(c.text, "進めます");
+        let d = f.svc.get_task("仕事", 2).unwrap();
+        assert_eq!(d.comments.len(), 1);
+        assert_eq!(d.comments[0].id, c.id);
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            comments::read(&f.paths, "仕事", 2).unwrap()[0].text,
+            "進めます"
+        );
+    }
+
+    #[test]
+    fn add_comment_rejects_empty_text_and_unknown_tasks() {
+        let f = fixture();
+        let e = f.svc.add_comment("仕事", 2, "  ").unwrap_err();
+        assert!(matches!(e, AppError::Invalid { .. }));
+        assert_eq!(e.to_string(), "コメントが空です");
+        assert!(matches!(
+            f.svc.add_comment("仕事", 99, "x"),
+            Err(AppError::NotFound { .. })
+        ));
+        assert!(matches!(
+            f.svc.add_comment("ない", 1, "x"),
+            Err(AppError::NotFound { .. })
+        ));
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn create_doc_then_read_doc() {
+        let f = fixture();
+        let d = f
+            .svc
+            .create_doc("仕事", "議事録", "本文", Some("A"))
+            .unwrap();
+        assert_eq!(d.author, "Claude");
+        assert_eq!(d.section.as_deref(), Some("A"));
+        assert_eq!(f.rec.0.load(Ordering::SeqCst), 1);
+        let r = f.svc.read_doc("仕事", &d.id).unwrap();
+        assert_eq!(r.title, "議事録");
+        assert_eq!(r.body.trim(), "本文");
+        assert!(matches!(
+            f.svc.create_doc("ない", "t", "b", None),
+            Err(AppError::NotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn update_doc_writes_and_a_stale_base_conflicts() {
+        let f = fixture();
+        let d = f.svc.create_doc("仕事", "t", "v1", None).unwrap();
+        let later = now() + chrono::Duration::minutes(5);
+        let saved = f
+            .svc
+            .update_doc("仕事", &d.id, None, Some("v2".into()))
+            .unwrap();
+        let docs::Saved::Written(w) = saved else {
+            panic!("expected written, got {saved:?}")
+        };
+        assert_eq!(w.body.trim(), "v2");
+        assert_eq!(w.title, "t");
+        // Another writer saves with a newer `updated`.
+        let current = docs::read(&f.paths, "仕事", &d.id).unwrap();
+        docs::save(
+            &f.paths,
+            "仕事",
+            &d.id,
+            &current.updated,
+            docs::Edit {
+                body: Some("v3".into()),
+                ..Default::default()
+            },
+            "someone",
+            later,
+            9_000_000_000_000,
+        )
+        .unwrap();
+        // An update that was based on the version before that conflicts.
+        let stale = f
+            .svc
+            .update_doc_from("仕事", &d.id, &current.updated, None, Some("mine".into()))
+            .unwrap();
+        let docs::Saved::Conflict { doc, copy } = stale else {
+            panic!("expected conflict, got {stale:?}")
+        };
+        assert_eq!(doc.body.trim(), "v3");
+        assert_eq!(copy.body.trim(), "mine");
+        assert_eq!(f.svc.read_doc("仕事", &d.id).unwrap().body.trim(), "v3");
     }
 
     #[test]
