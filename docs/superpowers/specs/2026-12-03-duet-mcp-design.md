@@ -163,3 +163,13 @@ flowchart LR
   - tailscale の公式コンテナでの Funnel と SOCKS5 の設定。
   - raspi のノード名と、InfoDesk の `deploy/k8s` の形。
 - 進め方は今までと同じ: 実装は sonnet のサブエージェント、レビューと修正は opus。コミットに AI の関与を示す行を付けない。push とマージは所有者に聞いてから。
+
+## 追記 (2026-12-03): 置き方を Ansible と systemd にする
+
+所有者の指示で、4 と 5 の置き方を次のとおり変える。ほかの節はそのまま。
+
+- raspi には k3s の Pod ではなく、**Ansible** で直接入れる。形は tcvision の `deploy/ansible` と同じ (role、inventory、vault の秘密)。
+- Ansible が raspi に Tailscale を入れ、Funnel で 443 を `powertodo-mcp` の localhost のポートへ通す。NAS には raspi の Tailscale で直接つなぐ (SOCKS5 のプロキシは使わない)。
+- `powertodo-mcp` は systemd のサービスにする。データの控えと同期の記録は raspi のディスクに置く。
+- raspi 用 (Linux arm64) のバイナリは **GitHub Actions** で作り、Ansible がそれを取ってきて置く。
+- 秘密 (NAS のパスワード、OAuth の合言葉) は Ansible の vault に置き、リポジトリには暗号化したものだけを入れるか、手元だけに置く (計画 3 で決める)。
