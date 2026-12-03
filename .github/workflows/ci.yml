@@ -60,8 +60,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
       - run: cargo build --manifest-path src-tauri/Cargo.toml
+      # powertodo-core must stay free of Tauri, keychain and ObjC crates (the Duet MCP server builds on it).
+      - name: Guard the core crate's dependencies
+        if: runner.os == 'Linux'
+        run: scripts/check-core-deps.sh
+      - name: Build the core crate alone
+        if: runner.os == 'Linux'
+        run: cargo build --manifest-path src-tauri/Cargo.toml -p powertodo-core
       # The iOS target must keep compiling (desktop-only code sits behind cfg(desktop)).
       - name: Add the iOS target
         if: runner.os == 'macOS'

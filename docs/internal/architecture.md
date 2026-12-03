@@ -6,6 +6,8 @@
 
 ## Rust (`src-tauri/src/`)
 
+`domain/`、`store/`、`error.rs`、および `sync/` のうちエンジン、合わせ、ベース、状態、TLS、WebDAV の部分は、Tauri に依存しない crate `powertodo-core` として `src-tauri/core/src/` にある。アプリの `sync/` には Google Drive、OAuth、キーチェーン、Tailscale が残る。ワークスペースは `src-tauri/Cargo.toml` の `members = [".", "core"]` で、`src-tauri/plugins/ios` はパス依存として暗黙にワークスペースへ入る。`scripts/check-core-deps.sh` が、core が Tauri、キーチェーン、ObjC の crate に依存しないことを確かめる。
+
 | モジュール | すること |
 |---|---|
 | `domain/` | 型 (`model.rs`)、横断のビュー (今日、近日、ラベル)、繰り返し、リマインダー、クイック追加と日付の言葉の解釈、検索。入出力も時計も持たない |
@@ -74,4 +76,4 @@ flowchart LR
 | タスクの列を足す | `domain/model.rs` の `Task`、`store/project_book.rs` の `HEADERS` と読み書き、`src/types/model.ts` |
 | コマンドを足す | `commands/`、`lib.rs` の `invoke_handler`、`src/api/client.ts` |
 | 画面を足す | デザイン (`design/opendesign/`)、`design/storyboard.md`、`src/views/`、Storybook のストーリー |
-| 同期先の振る舞い | `sync/backend.rs` の `StorageBackend` と各実装 |
+| 同期先の振る舞い | `src-tauri/core/src/sync/backend.rs` の `StorageBackend` と各実装 |

@@ -22,7 +22,7 @@ PowerToDo が読み書きするファイルの形である。共有するもの 
 
 ### シート「タスク一覧」
 
-1 行目が見出し、2 行目からがタスクである。A 列から R 列が決まった列 (`src-tauri/src/store/project_book.rs` の `HEADERS`) である。
+1 行目が見出し、2 行目からがタスクである。A 列から R 列が決まった列 (`src-tauri/core/src/store/project_book.rs` の `HEADERS`) である。
 
 | 列 | 見出し | 中身 |
 |---|---|---|
