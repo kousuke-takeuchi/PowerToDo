@@ -1,6 +1,6 @@
 # Duet MCP サーバー
 
-`powertodo-mcp` (`src-tauri/mcp/`) は、PowerToDo のデータを Claude から読み書きするための MCP サーバーである。`powertodo-core` だけを使い、Tauri は使わない。データフォルダの xlsx を正本として扱い、NAS と同期する。設計は [設計仕様](../superpowers/specs/2026-12-03-duet-mcp-design.md) にある (末尾の 2026-12-03 の追記: 配備は ラズパイの Ansible + systemd + Tailscale Funnel、arm64 のバイナリは GitHub Actions で作る。これは計画 3 で行う)。
+`powertodo-mcp` (`src-tauri/mcp/`) は、PowerToDo のデータを Claude から読み書きするための MCP サーバーである。`powertodo-core` だけを使い、Tauri は使わない。データフォルダの xlsx を正本として扱い、NAS と同期する。設計は [設計仕様](../superpowers/specs/2026-12-03-duet-mcp-design.md) にある (末尾の 2026-12-03 の追記: 配備はラズパイの Ansible + systemd + Tailscale Funnel、arm64 のバイナリは GitHub Actions で作る。手順は [deploy/ansible/README.md](../../deploy/ansible/README.md))。
 
 ## 環境変数
 

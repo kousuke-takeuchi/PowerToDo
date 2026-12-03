@@ -48,7 +48,7 @@ Claude Duet 用の `powertodo-mcp` を、Raspberry Pi (Debian 12、arm64、glibc
 決まりごと:
 
 - この release を「latest」にしない。アプリの更新は `releases/latest/download/latest.json` を読むので、`mcp-v*` が latest になると、入っているすべてのアプリの更新が壊れる。ワークフローは `--latest=false` で作る。手で作るときも、「Set as the latest release」を外す。
-- 手で公開した `mcp-v*` の release では、アプリのインストーラーのビルドは動かない (`release.yml` は `v` で始まるタグだけを扱う)。
+- 手で公開した `mcp-v*` の release でも、`Release` のワークフローの実行は 1 回出る。ただし `release.yml` は `v` で始まるタグだけを扱うので、すべてのジョブはスキップされ、アプリのインストーラーはビルドされない。
 
 ## Google Drive の OAuth クライアント
 

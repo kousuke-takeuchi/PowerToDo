@@ -1,6 +1,6 @@
 # MCP サーバーを raspi に置く (Ansible)
 
-Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powertodo-mcp` を置く。Tailscale Funnel で外へ出し、認証は OAuth (パスフレーズ) で行う。サーバーの設定は [docs/internal/duet-mcp.md](../../docs/internal/duet-mcp.md)。
+Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powertodo-mcp` を置く。Tailscale Funnel で外へ出し、認証は OAuth (合言葉) で行う。サーバーの設定は [docs/internal/duet-mcp.md](../../docs/internal/duet-mcp.md)。
 
 ## 入れるもの
 
@@ -13,7 +13,7 @@ Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powe
 |---|---|
 | `/opt/powertodo-mcp/current/powertodo-mcp` | 実行ファイル (GitHub のリリース `mcp-v<版>` から取り、sha256 を確かめる) |
 | `/var/lib/powertodo-mcp/{data,state}` | データフォルダと状態 (0700) |
-| `/etc/powertodo-mcp/env` | 環境変数 (0600、root だけ。パスフレーズのハッシュと NAS のパスワードが入る) |
+| `/etc/powertodo-mcp/env` | 環境変数 (0600、root だけ。合言葉のハッシュと NAS のパスワードが入る) |
 | `/etc/systemd/system/powertodo-mcp.service` | サービス (権限を絞ってある) |
 
 ## 準備 (手元の Mac で)
@@ -34,15 +34,15 @@ Raspberry Pi (Debian 12、arm64) に、Claude Duet 用の MCP サーバー `powe
 |---|---|
 | `vault_tailscale_authkey` | Tailscale の auth key。ログインしていないときだけ使う |
 | `vault_nas_url`、`vault_nas_user`、`vault_nas_password` | NAS の WebDAV。3 つとも入れるか、3 つとも空にする |
-| `vault_mcp_passphrase_hash` | 承認ページのパスフレーズの argon2 ハッシュ (`$argon2` で始まる) |
+| `vault_mcp_passphrase_hash` | 承認ページの合言葉の argon2 ハッシュ (`$argon2` で始まる) |
 
 vault の値は Jinja で展開される。`{{` や `{%` を含む値は、`!unsafe` を付けて書く (例: `vault_nas_password: !unsafe "ab{{cd"`)。
 
 `mcp_public_host` (tailnet でのこのノードの名前) が空、またはハッシュが argon2 でないときは、Funnel を開けないよう、実行の最初で止まる。
 
-### パスフレーズのハッシュ
+### 合言葉のハッシュ
 
-最初の実行はハッシュが無いと止まるので、デプロイの前に作る。パスフレーズ (12 文字以上) は標準入力から読み、ハッシュだけが出る。履歴に残らないシェルで行う。出た `$argon2id$...` を `vault_mcp_passphrase_hash` に入れる。ハッシュを替えると、出した認可がすべて無効になる。
+最初の実行はハッシュが無いと止まるので、デプロイの前に作る。合言葉 (12 文字以上) は標準入力から読み、ハッシュだけが出る。履歴に残らないシェルで行う。出た `$argon2id$...` を `vault_mcp_passphrase_hash` に入れる。ハッシュを替えると、出した認可がすべて無効になる。
 
 **a. 手元の Mac で (リポジトリから)**
 
