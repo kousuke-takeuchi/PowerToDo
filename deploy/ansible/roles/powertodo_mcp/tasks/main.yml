@@ -1,0 +1,129 @@
+- name: Group for the service
+  ansible.builtin.group:
+    name: "{{ mcp_user }}"
+    system: true
+
+- name: User for the service
+  ansible.builtin.user:
+    name: "{{ mcp_user }}"
+    group: "{{ mcp_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ mcp_home }}"
+    create_home: false
+
+- name: Home and data folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ mcp_user }}"
+    group: "{{ mcp_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ mcp_home }}", mode: "0750" }
+    - { path: "{{ mcp_home }}/data", mode: "0700" }
+    - { path: "{{ mcp_home }}/state", mode: "0700" }
+
+- name: Config folder
+  ansible.builtin.file:
+    path: /etc/powertodo-mcp
+    state: directory
+    owner: root
+    group: "{{ mcp_user }}"
+    mode: "0750"
+
+- name: Release folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ mcp_opt }}"
+    - "{{ mcp_opt }}/{{ mcp_version }}"
+
+- name: Fetch the checksum of the release asset
+  ansible.builtin.uri:
+    url: "{{ mcp_release_url }}/{{ mcp_asset }}.tar.gz.sha256"
+    return_content: true
+  register: mcp_sha256
+  changed_when: false
+  check_mode: false
+
+- name: Download the release asset
+  ansible.builtin.get_url:
+    url: "{{ mcp_release_url }}/{{ mcp_asset }}.tar.gz"
+    dest: "{{ mcp_opt }}/{{ mcp_version }}/{{ mcp_asset }}.tar.gz"
+    checksum: "sha256:{{ mcp_sha256.content.split()[0] }}"
+    mode: "0644"
+
+- name: Unpack the release
+  ansible.builtin.unarchive:
+    src: "{{ mcp_opt }}/{{ mcp_version }}/{{ mcp_asset }}.tar.gz"
+    dest: "{{ mcp_opt }}/{{ mcp_version }}"
+    remote_src: true
+    extra_opts: ["--strip-components=1"]
+    creates: "{{ mcp_opt }}/{{ mcp_version }}/powertodo-mcp"
+    owner: root
+    group: root
+
+- name: The binary is executable
+  ansible.builtin.file:
+    path: "{{ mcp_opt }}/{{ mcp_version }}/powertodo-mcp"
+    mode: "0755"
+
+- name: Point current at this version
+  ansible.builtin.file:
+    src: "{{ mcp_opt }}/{{ mcp_version }}"
+    dest: "{{ mcp_opt }}/current"
+    state: link
+  notify: Restart powertodo-mcp
+
+- name: List the installed versions
+  ansible.builtin.find:
+    paths: "{{ mcp_opt }}"
+    patterns: "[0-9]*"
+    file_type: directory
+  register: mcp_installed
+
+# Keep the active version and the newest others, {{ mcp_keep_versions }} in all (by age on disk).
+- name: Delete the old versions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: >-
+    {{ (mcp_installed.files | rejectattr('path', 'equalto', mcp_opt ~ '/' ~ mcp_version)
+        | sort(attribute='mtime', reverse=true))[mcp_keep_versions - 1:] }}
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Environment file
+  ansible.builtin.template:
+    src: powertodo-mcp.env.j2
+    dest: /etc/powertodo-mcp/env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart powertodo-mcp
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: powertodo-mcp.service.j2
+    dest: /etc/systemd/system/powertodo-mcp.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart powertodo-mcp
+
+- name: Apply the unit and restart now, before the service is enabled
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the service
+  ansible.builtin.systemd:
+    name: powertodo-mcp
+    enabled: true
+    state: started

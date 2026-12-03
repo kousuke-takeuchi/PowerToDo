@@ -1,0 +1,39 @@
+- name: PowerToDo MCP server on the raspi
+  hosts: powertodo_mcp
+  become: true
+  pre_tasks:
+    # Without POWERTODO_MCP_PUBLIC_URL the server asks for no bearer token, so Funnel must
+    # never be switched on without it. These checks run for every tag.
+    - name: Check the public host
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - mcp_public_host | default('') | length > 0
+          - mcp_public_host is match('^[A-Za-z0-9.-]+$')
+        fail_msg: >-
+          mcp_public_host must be a bare host name (for example raspi.example-tailnet.ts.net, no scheme
+          or path). The server would run without a bearer token otherwise.
+        quiet: true
+    # These read secrets, so their output is hidden; the rescue gives the message.
+    - name: Check the secrets
+      tags: [always]
+      block:
+        - name: Check the passphrase hash and the NAS settings
+          ansible.builtin.assert:
+            that:
+              - vault_mcp_passphrase_hash | default('') is match('^\$argon2')
+              - >-
+                [vault_nas_url | default(''), vault_nas_user | default(''), vault_nas_password | default('')]
+                | select | list | length in [0, 3]
+            quiet: true
+          no_log: true
+      rescue:
+        - name: Explain the failed secrets check
+          ansible.builtin.fail:
+            msg: >-
+              vault_mcp_passphrase_hash must be an argon2 hash made with `powertodo-mcp hash-passphrase`
+              (the server would run without a bearer token otherwise), and vault_nas_url, vault_nas_user and
+              vault_nas_password must be set together or all left empty.
+  roles:
+    - { role: tailscale, tags: [setup, tailscale] }
+    - { role: powertodo_mcp, tags: [setup, deploy] }

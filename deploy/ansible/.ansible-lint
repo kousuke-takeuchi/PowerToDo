@@ -1,0 +1,4 @@
+# Shared variable names (mcp_*, funnel_*) are used by the playbook, both roles and the inventory,
+# so role-prefixed names would only add copies.
+skip_list:
+  - var-naming[no-role-prefix]

@@ -36,6 +36,20 @@ GitHub で release を公開すると、Actions の Release (`.github/workflows/
 - secret が無くても CI は止まらず、警告を出して作る。`TAURI_SIGNING_PRIVATE_KEY` が無ければ更新ファイル無し、`POWERTODO_GOOGLE_OAUTH_JSON_CONTENT` が無ければ Drive 無しのビルドになる。公開の前に、Actions のログに警告が無いことを見る。
 - release のワークフローは `-v` / `-vv` を付けず、`target/` をキャッシュにもアーティファクトにも上げない。OAuth のクライアントの値が残るためである。この決まりを変えない。
 
+## MCP サーバー (raspi 用)
+
+Claude Duet 用の `powertodo-mcp` を、Raspberry Pi (Debian 12、arm64、glibc 2.36) 向けにビルドして配る。アプリのリリースとは別の、`mcp-vX.Y.Z` のリリースにする (`.github/workflows/mcp-release.yml`)。
+
+1. `src-tauri/mcp/Cargo.toml` の `version` を上げてコミットする。
+2. タグ `mcp-vX.Y.Z` を作って push する。タグの数字と `version` が違うと、ワークフローは止まる。
+3. ワークフローが arm64 の Debian 12 のコンテナでビルドし、必要な glibc が 2.36 以下であることを確かめ、release に `powertodo-mcp-X.Y.Z-aarch64-linux-gnu.tar.gz` と `.sha256` を付ける。
+   - 作り直すときは、Actions → MCP server release → Run workflow に、既存のタグを入れる。
+
+決まりごと:
+
+- この release を「latest」にしない。アプリの更新は `releases/latest/download/latest.json` を読むので、`mcp-v*` が latest になると、入っているすべてのアプリの更新が壊れる。ワークフローは `--latest=false` で作る。手で作るときも、「Set as the latest release」を外す。
+- 手で公開した `mcp-v*` の release でも、`Release` のワークフローの実行は 1 回出る。ただし `release.yml` は `v` で始まるタグだけを扱うので、すべてのジョブはスキップされ、アプリのインストーラーはビルドされない。
+
 ## Google Drive の OAuth クライアント
 
 配布版には Google Drive 用の OAuth クライアントが入る。自分でビルドするときは、次の準備が要る。

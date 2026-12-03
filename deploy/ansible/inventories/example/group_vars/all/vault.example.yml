@@ -1,0 +1,6 @@
+# Example values only. Copy to vault.yml in your own inventory, fill in, and encrypt with ansible-vault.
+vault_tailscale_authkey: "tskey-auth-EXAMPLE"
+vault_nas_url: "http://nas.example-tailnet.ts.net:5005/PowerToDo"
+vault_nas_user: "powertodo"
+vault_nas_password: "example"
+vault_mcp_passphrase_hash: "$argon2id$v=19$m=…EXAMPLE"

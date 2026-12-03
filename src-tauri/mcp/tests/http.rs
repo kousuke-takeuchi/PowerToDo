@@ -72,7 +72,7 @@ async fn start() -> Server {
     let svc = Arc::new(Service::new(store, rec.clone(), "Claude".into()).with_clock(today, now));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = router(svc);
+    let app = router(svc, None, powertodo_mcp::server::loopback_hosts());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Server {
         _tmp: tmp,

@@ -63,6 +63,9 @@ pub struct QuickAddPlace {
     pub section: Option<String>,
     #[serde(default)]
     pub parent_no: Option<u32>,
+    /// The task's note (description), set in the same change.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// `place` applies only when the task lands in `default_project` (a `#project` elsewhere drops it).
@@ -84,6 +87,13 @@ pub fn quick_add_into(
         .project
         .clone()
         .unwrap_or_else(|| default_project.to_string());
+    // Where the task lands depends on the project; the note does not.
+    let note = place
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string);
     let place = if project == default_project {
         place
     } else {
@@ -95,7 +105,7 @@ pub fn quick_add_into(
         priority: parsed.priority,
         due: parsed.due,
         due_time: parsed.due_time,
-        note: None,
+        note,
         labels: parsed.labels.clone(),
         parent_no: place.parent_no,
         rrule: parsed.rrule.clone(),
@@ -150,6 +160,7 @@ mod tests {
         let place = |section: Option<&str>, parent_no| QuickAddPlace {
             section: section.map(str::to_string),
             parent_no,
+            note: None,
         };
         let out = quick_add_into(
             &mut store,
@@ -189,6 +200,43 @@ mod tests {
         assert_eq!(out.view.project.name, INBOX);
         let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
         assert_eq!((t.category.as_deref(), t.parent_no), (None, None));
+    }
+
+    #[test]
+    fn quick_add_takes_the_note_in_the_same_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = open_store(tmp.path());
+        store.create_project("仕事", "c").unwrap();
+        let place = |note: &str| QuickAddPlace {
+            note: Some(note.to_string()),
+            ..Default::default()
+        };
+        let out = quick_add_into(
+            &mut store,
+            "資料",
+            "仕事",
+            place("  詳細\n二行目 "),
+            d("2026-10-14"),
+        )
+        .unwrap();
+        let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
+        assert_eq!(t.note.as_deref(), Some("詳細\n二行目"));
+        // A #project elsewhere drops the place but keeps the note.
+        let out = quick_add_into(
+            &mut store,
+            "封筒 #受信トレイ",
+            "仕事",
+            place("メモ"),
+            d("2026-10-14"),
+        )
+        .unwrap();
+        assert_eq!(out.view.project.name, INBOX);
+        let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
+        assert_eq!(t.note.as_deref(), Some("メモ"));
+        // A blank note is no note.
+        let out = quick_add_into(&mut store, "空", "仕事", place("  "), d("2026-10-14")).unwrap();
+        let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
+        assert_eq!(t.note, None);
     }
 
     #[test]

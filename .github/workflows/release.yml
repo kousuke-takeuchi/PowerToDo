@@ -23,6 +23,9 @@ concurrency:
 
 jobs:
   prepare:
+    # mcp-v* releases (powertodo-mcp for the raspi, see mcp-release.yml) must not build installers.
+    # Every other job needs prepare, so they are skipped with it.
+    if: startsWith(github.event.release.tag_name || inputs.tag, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: read

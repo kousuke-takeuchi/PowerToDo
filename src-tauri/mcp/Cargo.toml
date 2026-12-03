@@ -29,6 +29,16 @@ axum = "=0.8.9"
 rmcp-macros = "=3.11.0"
 rmcp = { version = "=3.11.0", features = ["server", "macros", "transport-streamable-http-server"] }
 
+# Single-user OAuth rules (auth.rs). sha2, base64, rand and subtle are already in Cargo.lock; argon2 is new.
+argon2 = "=0.6.0"
+sha2 = "=0.10.9"
+base64 = "=0.22.1"
+rand = "=0.9.5"
+subtle = "=2.6.1"
+
+# Already in Cargo.lock at 2.5.8 through powertodo-core; pinned here for the public address and the redirect.
+url = "=2.5.8"
+
 [dev-dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tempfile = "3"

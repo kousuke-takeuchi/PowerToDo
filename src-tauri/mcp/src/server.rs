@@ -3,6 +3,7 @@
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
 use powertodo_core::store::paths::Paths;
@@ -15,10 +16,16 @@ use powertodo_core::sync::tls::install_crypto_provider;
 use powertodo_core::sync::webdav::{WebDavBackend, resolve_nas_url};
 use powertodo_core::sync::{RunOutcome, SyncEngine, SyncReason};
 
+use crate::auth::{AuthConfig, AuthState};
 use crate::config::Config;
 use crate::host::{HeadlessHost, save_dirty};
+use crate::oauth_http::{self, OAuthCtx};
 use crate::service::{Service, Store, SyncRequester};
 use crate::tools::PowerToDoTools;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 
@@ -39,21 +46,46 @@ pub enum MirrorMark {
 
 const MIRROR_MARK_FILE: &str = "initial-mirror";
 
+/// The data folder as the marker records it: canonical when it can be, else as given.
+fn marker_path(data_dir: &Path) -> String {
+    std::fs::canonicalize(data_dir)
+        .unwrap_or_else(|_| data_dir.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
 impl MirrorMark {
-    pub fn read(state_dir: &Path) -> MirrorMark {
-        match std::fs::read_to_string(state_dir.join(MIRROR_MARK_FILE)) {
-            Ok(t) if t.trim() == "done" => MirrorMark::Done,
-            Ok(_) => MirrorMark::Pending,
-            Err(_) => MirrorMark::Absent,
+    /// Reads the marker for `data_dir`. The file has two lines: the state (`pending` or
+    /// `done`), then the canonical data folder it was written for. A marker for another folder
+    /// counts as absent. An old one-line marker counts as being for this folder.
+    pub fn read(state_dir: &Path, data_dir: &Path) -> MirrorMark {
+        let Ok(text) = std::fs::read_to_string(state_dir.join(MIRROR_MARK_FILE)) else {
+            return MirrorMark::Absent;
+        };
+        let mut lines = text.lines();
+        let state = lines.next().unwrap_or("").trim();
+        if let Some(path) = lines.next().map(str::trim)
+            && !path.is_empty()
+            && path != marker_path(data_dir)
+        {
+            return MirrorMark::Absent;
+        }
+        if state == "done" {
+            MirrorMark::Done
+        } else {
+            MirrorMark::Pending
         }
     }
 
-    pub fn write(state_dir: &Path, mark: MirrorMark) -> std::io::Result<()> {
-        let text = match mark {
+    pub fn write(state_dir: &Path, data_dir: &Path, mark: MirrorMark) -> std::io::Result<()> {
+        let state = match mark {
             MirrorMark::Done => "done",
             _ => "pending",
         };
-        std::fs::write(state_dir.join(MIRROR_MARK_FILE), text)
+        std::fs::write(
+            state_dir.join(MIRROR_MARK_FILE),
+            format!("{state}\n{}\n", marker_path(data_dir)),
+        )
     }
 }
 
@@ -120,7 +152,7 @@ pub async fn run(config: Config) -> Result<(), String> {
     install_crypto_provider();
     if !is_loopback(&config.listen) {
         return Err(format!(
-            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: {}",
+            "ループバックのアドレスでしか待ち受けません (公開は Tailscale Funnel で行います): {}",
             config.listen
         ));
     }
@@ -155,10 +187,10 @@ pub async fn run(config: Config) -> Result<(), String> {
             // The engine runs nothing without a target, so the target is set first; the run
             // that `set_backend` asks for waits for the loop, which starts after the mirror.
             engine.set_backend(Some(Arc::new(backend)), BackendKind::Nas, &nas.url);
-            let mark = MirrorMark::read(&config.state_dir);
+            let mark = MirrorMark::read(&config.state_dir, &config.data_dir);
             if needs_initial_mirror(had_xlsx, true, mark) {
                 eprintln!("data folder is fresh: importing the NAS contents");
-                MirrorMark::write(&config.state_dir, MirrorMark::Pending)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Pending)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
                 let report = engine
                     .run_mirror(host.as_ref(), PlanMode::MirrorRemote)
@@ -176,11 +208,11 @@ pub async fn run(config: Config) -> Result<(), String> {
                         report.failed.len()
                     ));
                 }
-                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Done)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
             } else if mark == MirrorMark::Absent {
                 // The folder already had data when the NAS was first set: never import over it.
-                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                MirrorMark::write(&config.state_dir, &config.data_dir, MirrorMark::Done)
                     .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
             }
             sync_loop = Some(tokio::spawn(engine.clone().run_loop(host.clone())));
@@ -193,6 +225,28 @@ pub async fn run(config: Config) -> Result<(), String> {
     };
     let service = Arc::new(Service::new(store, sync, config.author.clone()));
 
+    // A corrupt oauth.json stops the start here (the owner moves it aside; clients reconnect).
+    let mut allowed_hosts = loopback_hosts();
+    let auth = match (&config.public_url, &config.passphrase_hash) {
+        (Some(url), Some(hash)) => {
+            let base = url.as_str().trim_end_matches('/').to_string();
+            if let Some(host) = url.host_str() {
+                allowed_hosts.push(host.to_ascii_lowercase());
+            }
+            let auth_config = AuthConfig::new(format!("{base}/mcp"), base, hash.clone());
+            let state = AuthState::open(&config.state_dir, auth_config, || {
+                chrono::Utc::now().timestamp()
+            })
+            .map_err(|e| format!("OAuth の状態を開けません: {e:?}"))?;
+            eprintln!("oauth is on: /mcp needs a bearer token");
+            Some(Arc::new(Mutex::new(state)))
+        }
+        (Some(_), None) => {
+            return Err("POWERTODO_MCP_PUBLIC_URL needs POWERTODO_MCP_PASSPHRASE_HASH".into());
+        }
+        _ => None,
+    };
+
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .map_err(|e| format!("{} で待ち受けられません: {e}", config.listen))?;
@@ -200,28 +254,99 @@ pub async fn run(config: Config) -> Result<(), String> {
         "listening on {} (/mcp)",
         listener.local_addr().unwrap_or(config.listen)
     );
-    let served = axum::serve(listener, router(service))
+    let served = axum::serve(listener, router(service, auth, allowed_hosts))
         .with_graceful_shutdown(shutdown_signal())
         .await;
     eprintln!("shutting down");
-    // Stop the sync loop explicitly rather than relying on the runtime being dropped.
     if let Some(handle) = sync_loop {
-        handle.abort();
+        stop_sync(&engine, handle).await;
     }
     served.map_err(|e| format!("サーバーが止まりました: {e}"))
 }
 
+/// How long shutdown waits for a sync run in progress.
+const SHUTDOWN_IDLE_WAIT: Duration = Duration::from_secs(20);
+
+/// Stops the sync loop: no new run starts, a run in progress gets up to 20 seconds to finish,
+/// then the loop is aborted. Returns whether the engine went idle in time.
+async fn stop_sync(engine: &SyncEngine, sync_loop: tokio::task::JoinHandle<()>) -> bool {
+    engine.pause_for_update();
+    let idle = engine.wait_idle(SHUTDOWN_IDLE_WAIT).await;
+    sync_loop.abort();
+    eprintln!("shutdown: sync idle={idle}");
+    idle
+}
+
+/// The host names every mode accepts.
+pub fn loopback_hosts() -> Vec<String> {
+    ["localhost", "127.0.0.1", "::1"].map(String::from).to_vec()
+}
+
+/// The host name of a `Host` header value, lower-cased, without the port.
+fn host_name(value: &str) -> String {
+    let value = value.trim();
+    let name = if let Some(rest) = value.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        match value.rsplit_once(':') {
+            Some((h, port)) if !h.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => value,
+        }
+    };
+    name.to_ascii_lowercase()
+}
+
+/// Every route, both modes: a request for any other host name (such as a Funnel request when no
+/// public URL is set) is refused.
+async fn host_check(State(allowed): State<Arc<Vec<String>>>, req: Request, next: Next) -> Response {
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(host_name)
+        .or_else(|| req.uri().host().map(host_name));
+    if host.is_some_and(|h| allowed.iter().any(|a| a.eq_ignore_ascii_case(&h))) {
+        return next.run(req).await;
+    }
+    (
+        StatusCode::MISDIRECTED_REQUEST,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "このホスト名では受け付けません",
+    )
+        .into_response()
+}
+
 /// The HTTP surface: the MCP endpoint at `/mcp`. Stateless with plain JSON responses, so a
-/// client needs no session header.
-pub fn router(service: Arc<Service>) -> axum::Router {
+/// client needs no session header. With `auth`, `/mcp` needs a bearer token and the OAuth
+/// endpoints are served; without it there is neither (local use). `allowed_hosts` is checked
+/// on every route and handed to rmcp as well.
+pub fn router(
+    service: Arc<Service>,
+    auth: Option<Arc<Mutex<AuthState>>>,
+    allowed_hosts: Vec<String>,
+) -> axum::Router {
     let mcp = StreamableHttpService::new(
         move || Ok(PowerToDoTools::new(service.clone())),
         LocalSessionManager::default().into(),
         StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
-            .with_json_response(true),
+            .with_json_response(true)
+            .with_allowed_hosts(allowed_hosts.clone()),
     );
-    axum::Router::new().nest_service("/mcp", mcp)
+    let mut app = axum::Router::new().nest_service("/mcp", mcp);
+    if let Some(auth) = auth {
+        let ctx = OAuthCtx::new(auth);
+        app = app
+            .layer(middleware::from_fn_with_state(
+                ctx.clone(),
+                oauth_http::require_bearer,
+            ))
+            .merge(oauth_http::routes(ctx));
+    }
+    app.layer(middleware::from_fn_with_state(
+        Arc::new(allowed_hosts),
+        host_check,
+    ))
 }
 
 async fn shutdown_signal() {
@@ -264,6 +389,16 @@ mod tests {
     }
 
     #[test]
+    fn host_names_lose_their_port_and_case() {
+        assert_eq!(host_name("127.0.0.1:8787"), "127.0.0.1");
+        assert_eq!(host_name("Mcp.Example.Test"), "mcp.example.test");
+        assert_eq!(host_name("mcp.example.test:443"), "mcp.example.test");
+        assert_eq!(host_name("[::1]:8787"), "::1");
+        assert_eq!(host_name("[::1]"), "::1");
+        assert_eq!(host_name("localhost:1"), "localhost");
+    }
+
+    #[test]
     fn initial_mirror_only_for_a_fresh_folder_with_a_nas() {
         use MirrorMark::*;
         assert!(needs_initial_mirror(false, true, Absent));
@@ -280,11 +415,54 @@ mod tests {
     #[test]
     fn the_mirror_marker_lives_in_the_state_folder() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Absent);
-        MirrorMark::write(tmp.path(), MirrorMark::Pending).unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Pending);
-        MirrorMark::write(tmp.path(), MirrorMark::Done).unwrap();
-        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Done);
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Absent);
+        MirrorMark::write(tmp.path(), &data, MirrorMark::Pending).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Pending);
+        MirrorMark::write(tmp.path(), &data, MirrorMark::Done).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Done);
+        // Two lines: the state, then the canonical data folder.
+        let text = std::fs::read_to_string(tmp.path().join("initial-mirror")).unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("done"));
+        assert_eq!(
+            lines.next().map(Path::new),
+            Some(std::fs::canonicalize(&data).unwrap().as_path())
+        );
+    }
+
+    #[test]
+    fn a_marker_for_another_folder_counts_as_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        // Pending for another folder, the current folder has data: no copy, then done.
+        MirrorMark::write(tmp.path(), &old, MirrorMark::Pending).unwrap();
+        let mark = MirrorMark::read(tmp.path(), &new);
+        assert_eq!(mark, MirrorMark::Absent);
+        assert!(!needs_initial_mirror(true, true, mark));
+        MirrorMark::write(tmp.path(), &new, MirrorMark::Done).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &new), MirrorMark::Done);
+        // Done for another folder, the current folder is empty: copy.
+        MirrorMark::write(tmp.path(), &old, MirrorMark::Done).unwrap();
+        let mark = MirrorMark::read(tmp.path(), &new);
+        assert_eq!(mark, MirrorMark::Absent);
+        assert!(needs_initial_mirror(false, true, mark));
+    }
+
+    #[test]
+    fn an_old_one_line_marker_is_for_the_current_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(tmp.path().join("initial-mirror"), "done").unwrap();
+        let mark = MirrorMark::read(tmp.path(), &data);
+        assert_eq!(mark, MirrorMark::Done);
+        assert!(!needs_initial_mirror(false, true, mark));
+        std::fs::write(tmp.path().join("initial-mirror"), "pending").unwrap();
+        assert_eq!(MirrorMark::read(tmp.path(), &data), MirrorMark::Pending);
     }
 
     #[test]
@@ -309,6 +487,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stopping_an_engine_without_a_target_returns_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let store: Store = Arc::new(Mutex::new(Some(
+            ProjectStore::open(Paths::new(data), now, true).unwrap(),
+        )));
+        let engine = SyncEngine::new(tmp.path().join("state"));
+        let host = Arc::new(HeadlessHost::new(store));
+        let handle = tokio::spawn(engine.clone().run_loop(host));
+        let idle = tokio::time::timeout(Duration::from_secs(5), stop_sync(&engine, handle))
+            .await
+            .expect("must not wait for the full idle timeout");
+        assert!(idle);
+        assert!(engine.status().paused);
+    }
+
+    #[tokio::test]
     async fn a_non_loopback_listen_address_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let config = Config {
@@ -317,11 +512,13 @@ mod tests {
             listen: addr("0.0.0.0:0"),
             author: "Claude".into(),
             nas: None,
+            public_url: None,
+            passphrase_hash: None,
         };
         let e = run(config).await.unwrap_err();
         assert_eq!(
             e,
-            "認証がまだ無いので、ループバックのアドレスでしか待ち受けません: 0.0.0.0:0"
+            "ループバックのアドレスでしか待ち受けません (公開は Tailscale Funnel で行います): 0.0.0.0:0"
         );
         // Nothing was created before the refusal.
         assert!(!tmp.path().join("state").exists());

@@ -41,6 +41,7 @@ src-tauri/          Rust と Tauri の設定
   src/scheduler/    リマインダーと通知
   plugins/ios/      iOS の Swift のプラグイン
   gen/apple/        Xcode のプロジェクト (project.yml から作る)
+deploy/ansible/     MCP サーバーを raspi に置く Ansible (inventory と vault は手元だけ)
 tailnet/            Tailscale のサイドカー (Go)
 scripts/            ビルド、iOS のビルド、Storybook の確かめ、文書の画像と検査
 design/             画面のデザイン (OpenDesign) と storyboard
