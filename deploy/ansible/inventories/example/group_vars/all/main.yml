@@ -1,0 +1,9 @@
+mcp_version: "0.1.0"
+mcp_listen: "127.0.0.1:8787"
+mcp_author: "Claude"
+mcp_timezone: "Asia/Tokyo"
+# Empty keeps the node's current Tailscale name.
+tailscale_hostname: ""
+# The node's name in the tailnet; Funnel serves https://<this>. Required.
+mcp_public_host: "raspi.example-tailnet.ts.net"
+funnel_port: 443

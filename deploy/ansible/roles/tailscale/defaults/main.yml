@@ -1,0 +1,4 @@
+tailscale_hostname: ""
+funnel_port: 443
+mcp_listen: "127.0.0.1:8787"
+mcp_listen_port: "{{ mcp_listen.split(':') | last }}"

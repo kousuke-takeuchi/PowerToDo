@@ -1,0 +1,28 @@
+[Unit]
+Description=PowerToDo MCP server for Claude Duet
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=powertodo-mcp
+Group=powertodo-mcp
+EnvironmentFile=/etc/powertodo-mcp/env
+ExecStart=/opt/powertodo-mcp/current/powertodo-mcp
+Restart=on-failure
+RestartSec=10
+# Above the server's 20 s wait for the sync loop on shutdown.
+TimeoutStopSec=40
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/powertodo-mcp
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

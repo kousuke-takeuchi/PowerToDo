@@ -1,0 +1,2 @@
+# Only ansible-core modules are used; nothing to install yet.
+collections: []

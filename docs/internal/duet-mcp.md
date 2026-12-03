@@ -78,6 +78,18 @@ cargo run --manifest-path src-tauri/Cargo.toml -p powertodo-mcp
 
 NAS あり: 上に `POWERTODO_NAS_URL`、`POWERTODO_NAS_USER`、`POWERTODO_NAS_PASSWORD` (必要なら `POWERTODO_NAS_PROXY`) を足す。データフォルダが空で NAS を付けて初めて起動すると、先に NAS の中身をコピーする (MirrorRemote)。コピーに失敗したら起動を止める。
 
+## raspi に置く
+
+Raspberry Pi に置く手順は `deploy/ansible/` にある ([README](../../deploy/ansible/README.md))。Tailscale Funnel で公開し、リリースの `mcp-v<版>` の実行ファイルを入れる。
+
+| 項目 | 値 |
+|---|---|
+| サービス | `powertodo-mcp` (`systemctl status powertodo-mcp`) |
+| ログ | `journalctl -u powertodo-mcp` |
+| 実行ファイル | `/opt/powertodo-mcp/current/powertodo-mcp` |
+| データと状態 | `/var/lib/powertodo-mcp/{data,state}` |
+| 環境ファイル | `/etc/powertodo-mcp/env` (0600) |
+
 ## MCP Inspector で試す
 
 サーバーを動かしたまま、別のターミナルで実行する。

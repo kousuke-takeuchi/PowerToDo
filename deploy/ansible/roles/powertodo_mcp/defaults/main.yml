@@ -1,0 +1,15 @@
+mcp_version: "0.1.0"
+mcp_listen: "127.0.0.1:8787"
+mcp_author: "Claude"
+mcp_timezone: "Asia/Tokyo"
+mcp_release_repo: kousuke-takeuchi/PowerToDo
+mcp_release_url: "https://github.com/{{ mcp_release_repo }}/releases/download/mcp-v{{ mcp_version }}"
+mcp_asset: "powertodo-mcp-{{ mcp_version }}-aarch64-linux-gnu"
+mcp_user: powertodo-mcp
+mcp_home: /var/lib/powertodo-mcp
+mcp_opt: /opt/powertodo-mcp
+mcp_keep_versions: 3
+mcp_passphrase_hash: "{{ vault_mcp_passphrase_hash }}"
+mcp_nas_url: "{{ vault_nas_url | default('') }}"
+mcp_nas_user: "{{ vault_nas_user | default('') }}"
+mcp_nas_password: "{{ vault_nas_password | default('') }}"

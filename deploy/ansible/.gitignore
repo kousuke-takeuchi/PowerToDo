@@ -1,0 +1,4 @@
+inventories/*
+!inventories/example/
+.vault_pass
+*.retry

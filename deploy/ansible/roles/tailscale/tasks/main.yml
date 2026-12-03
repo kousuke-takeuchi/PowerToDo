@@ -1,0 +1,124 @@
+- name: Tailscale apt key
+  ansible.builtin.get_url:
+    url: https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: "0644"
+
+- name: Tailscale apt source
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian bookworm main"
+    filename: tailscale
+    state: present
+    update_cache: true
+
+- name: Install tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+
+- name: Enable and start tailscaled
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Read the Tailscale login state
+  ansible.builtin.command: tailscale status --json
+  register: ts_status
+  changed_when: false
+  check_mode: false
+  # tailscaled answers "Starting" for a moment after it starts.
+  until: (ts_status.stdout | from_json).BackendState != 'Starting'
+  retries: 10
+  delay: 3
+
+- name: Join the tailnet (only when not logged in)
+  when: (ts_status.stdout | from_json).BackendState != 'Running'
+  block:
+    - name: Check that an auth key is set
+      ansible.builtin.assert:
+        that: vault_tailscale_authkey | default('') | length > 0
+        fail_msg: This node is not logged in to Tailscale; set vault_tailscale_authkey.
+        quiet: true
+      no_log: true
+
+    # The key goes through a 0600 file read by `--auth-key=file:<path>` (documented in the
+    # `tailscale up` CLI reference), never through the command line or the environment.
+    - name: Temporary file for the auth key
+      ansible.builtin.tempfile:
+        state: file
+        prefix: tsauthkey.
+      register: ts_keyfile
+
+    - name: Write the auth key
+      ansible.builtin.copy:
+        dest: "{{ ts_keyfile.path }}"
+        content: "{{ vault_tailscale_authkey }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Tailscale up
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tailscale', 'up', '--auth-key=file:' ~ ts_keyfile.path]
+             + (['--hostname=' ~ tailscale_hostname] if tailscale_hostname | length > 0 else []) }}
+      no_log: true
+      changed_when: true
+  always:
+    - name: Delete the auth key file
+      ansible.builtin.file:
+        path: "{{ ts_keyfile.path }}"
+        state: absent
+      when: ts_keyfile is defined and ts_keyfile.path is defined
+
+# Funnel: only the one mapping for funnel_port is managed. Other serve and funnel mappings are
+# left alone, and a different mapping on the same port stops the run instead of being replaced.
+- name: Read the Funnel and Serve configuration
+  ansible.builtin.command: tailscale funnel status --json
+  register: ts_funnel
+  changed_when: false
+  check_mode: false
+
+- name: Work out the state of the Funnel port
+  ansible.builtin.set_fact:
+    funnel_cfg: "{{ ts_funnel.stdout | from_json | default({}, true) }}"
+    funnel_targets_ok:
+      - "http://127.0.0.1:{{ mcp_listen_port }}"
+      - "http://localhost:{{ mcp_listen_port }}"
+      - "http://[::1]:{{ mcp_listen_port }}"
+
+- name: Collect the mappings on the Funnel port
+  ansible.builtin.set_fact:
+    funnel_web_hosts: >-
+      {{ funnel_cfg.get('Web', {}).keys() | select('match', '.*:' ~ funnel_port ~ '$') | list }}
+    funnel_tcp_used: "{{ funnel_cfg.get('TCP', {}).get(funnel_port | string) is not none }}"
+
+- name: Describe the existing handlers on the Funnel port
+  ansible.builtin.set_fact:
+    funnel_handlers: >-
+      {{ funnel_web_hosts | map('extract', funnel_cfg.get('Web', {})) | map(attribute='Handlers') | list }}
+    funnel_allowed: >-
+      {{ funnel_web_hosts | length > 0
+         and (funnel_web_hosts | select('in', funnel_cfg.get('AllowFunnel', {}) | dict2items
+              | selectattr('value') | map(attribute='key') | list) | list | length) == funnel_web_hosts | length }}
+
+- name: Decide whether the port already maps to the MCP server
+  ansible.builtin.set_fact:
+    funnel_matches: >-
+      {{ funnel_handlers | length == 1
+         and (funnel_handlers[0].keys() | list) == ['/']
+         and (funnel_handlers[0]['/'].Proxy | default('')) in funnel_targets_ok }}
+    funnel_port_busy: "{{ funnel_handlers | length > 0 or funnel_tcp_used }}"
+
+- name: Stop when the Funnel port is used by another mapping
+  ansible.builtin.fail:
+    msg: >-
+      Port {{ funnel_port }} already has a Tailscale serve or funnel mapping that is not
+      "/ -> 127.0.0.1:{{ mcp_listen_port }}". Look at `tailscale funnel status` and
+      `tailscale serve status`, then remove it yourself or choose another funnel_port (443, 8443, 10000).
+  when: funnel_port_busy and not funnel_matches
+
+- name: Turn Funnel on for the MCP server
+  ansible.builtin.command: "tailscale funnel --bg --https={{ funnel_port }} {{ mcp_listen_port }}"
+  when: not funnel_matches or not funnel_allowed
+  changed_when: true
