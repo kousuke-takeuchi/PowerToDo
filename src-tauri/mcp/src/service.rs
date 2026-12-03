@@ -1671,7 +1671,10 @@ mod tests {
         let f = fixture();
         let d = f.svc.create_doc("仕事", "t", "v1", None).unwrap();
         let after_create = f.rec.0.load(Ordering::SeqCst);
-        let e = f.svc.update_doc("仕事", &d.id, None, None, None).unwrap_err();
+        let e = f
+            .svc
+            .update_doc("仕事", &d.id, None, None, None)
+            .unwrap_err();
         assert!(matches!(e, AppError::Invalid { .. }));
         assert_eq!(e.to_string(), "題名か本文のどちらかを指定してください");
         assert_eq!(f.svc.read_doc("仕事", &d.id).unwrap().body.trim(), "v1");
@@ -1739,12 +1742,7 @@ mod tests {
         query.project = Some("仕事".into());
         let ok = f.svc.list_tasks(&query).unwrap();
         assert!(ok.warnings.is_empty());
-        assert!(
-            serde_json::to_value(&ok)
-                .unwrap()
-                .get("warnings")
-                .is_none()
-        );
+        assert!(serde_json::to_value(&ok).unwrap().get("warnings").is_none());
         query.project = Some("壊れ".into());
         assert!(f.svc.list_tasks(&query).is_err());
     }

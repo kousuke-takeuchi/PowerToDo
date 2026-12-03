@@ -196,7 +196,7 @@ pub struct UpdateDocParams {
     pub body: Option<String>,
 }
 
-fn kind_of(e: &AppError) -> String {
+pub(crate) fn kind_of(e: &AppError) -> String {
     serde_json::to_value(e)
         .ok()
         .and_then(|v| v["kind"].as_str().map(str::to_owned))

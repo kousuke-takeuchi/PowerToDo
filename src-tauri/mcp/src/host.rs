@@ -101,7 +101,10 @@ impl HeadlessHost {
         if let Some(s) = guard.as_mut()
             && let Err(e) = save_dirty(s)
         {
-            eprintln!("同期のあとの保存に失敗しました ({what}): {e}");
+            eprintln!(
+                "save after sync failed ({what}): {}",
+                crate::tools::kind_of(&e)
+            );
         }
     }
 }
@@ -117,24 +120,24 @@ impl SyncHost for HeadlessHost {
     }
 
     fn status_changed(&self, status: &SyncStatusView) {
-        eprintln!("同期: {:?}", status.state);
+        eprintln!("sync: {:?}", status.state);
         *self.last_status.lock().unwrap_or_else(|e| e.into_inner()) = Some(status.clone());
     }
 
-    fn conflict(&self, file: &str, conflict_file: &str) {
-        eprintln!("同期の競合: {file} (もう一方は {conflict_file})");
+    fn conflict(&self, _file: &str, _conflict_file: &str) {
+        eprintln!("sync conflict: 1 file");
     }
 
     fn projects_reloaded(&self, names: &[String]) {
-        self.save_after_reload(&names.join(", "));
+        self.save_after_reload(&format!("{} projects reloaded", names.len()));
     }
 
     fn project_list_changed(&self, _common_reloaded: bool) {
-        self.save_after_reload("プロジェクトの一覧");
+        self.save_after_reload("project list changed");
     }
 
-    fn project_archived(&self, project: &str) {
-        eprintln!("同期でプロジェクト「{project}」を archive/ へ移しました");
+    fn project_archived(&self, _project: &str) {
+        eprintln!("sync moved 1 project to archive/");
     }
 }
 

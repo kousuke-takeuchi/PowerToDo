@@ -26,10 +26,52 @@ pub fn is_loopback(addr: &SocketAddr) -> bool {
     addr.ip().is_loopback()
 }
 
-/// A fresh data folder (no workbook in it) with a NAS: take the NAS's files before anything
-/// else, so the server starts from the shared data instead of an empty book.
-pub fn needs_initial_mirror(data_dir_had_xlsx: bool, nas_configured: bool) -> bool {
-    !data_dir_had_xlsx && nas_configured
+/// Where the first NAS import stands, kept in the state folder (never in the data folder).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MirrorMark {
+    /// No marker: the NAS has not been looked at on this server yet.
+    Absent,
+    /// The import was started but did not finish; the folder may hold only part of the NAS.
+    Pending,
+    /// The import finished, or the folder already had data when the NAS was first set.
+    Done,
+}
+
+const MIRROR_MARK_FILE: &str = "initial-mirror";
+
+impl MirrorMark {
+    pub fn read(state_dir: &Path) -> MirrorMark {
+        match std::fs::read_to_string(state_dir.join(MIRROR_MARK_FILE)) {
+            Ok(t) if t.trim() == "done" => MirrorMark::Done,
+            Ok(_) => MirrorMark::Pending,
+            Err(_) => MirrorMark::Absent,
+        }
+    }
+
+    pub fn write(state_dir: &Path, mark: MirrorMark) -> std::io::Result<()> {
+        let text = match mark {
+            MirrorMark::Done => "done",
+            _ => "pending",
+        };
+        std::fs::write(state_dir.join(MIRROR_MARK_FILE), text)
+    }
+}
+
+/// A fresh data folder with a NAS: take the NAS's files before anything else, so the server
+/// starts from the shared data instead of an empty book. A first import that did not finish
+/// leaves the marker pending, so the next start is still fresh even when part of the files
+/// arrived. A folder that already had workbooks when the NAS was first set is not fresh.
+pub fn needs_initial_mirror(
+    data_dir_had_xlsx: bool,
+    nas_configured: bool,
+    mark: MirrorMark,
+) -> bool {
+    nas_configured
+        && match mark {
+            MirrorMark::Done => false,
+            MirrorMark::Pending => true,
+            MirrorMark::Absent => !data_dir_had_xlsx,
+        }
 }
 
 /// An IP literal as it is, otherwise the first address the system resolver gives.
@@ -92,7 +134,7 @@ pub async fn run(config: Config) -> Result<(), String> {
     let mut project_store = ProjectStore::open(Paths::new(config.data_dir.clone()), now, true)
         .map_err(|e| format!("データフォルダを開けません: {e}"))?;
     if let Err(e) = save_dirty(&mut project_store) {
-        eprintln!("起動時の保存に失敗しました: {e}");
+        eprintln!("startup save failed: {}", crate::tools::kind_of(&e));
     }
     let store: Store = Arc::new(Mutex::new(Some(project_store)));
 
@@ -113,29 +155,39 @@ pub async fn run(config: Config) -> Result<(), String> {
             // The engine runs nothing without a target, so the target is set first; the run
             // that `set_backend` asks for waits for the loop, which starts after the mirror.
             engine.set_backend(Some(Arc::new(backend)), BackendKind::Nas, &nas.url);
-            if needs_initial_mirror(had_xlsx, true) {
-                eprintln!("データフォルダが空なので、NAS の内容を取り込みます");
+            let mark = MirrorMark::read(&config.state_dir);
+            if needs_initial_mirror(had_xlsx, true, mark) {
+                eprintln!("data folder is fresh: importing the NAS contents");
+                MirrorMark::write(&config.state_dir, MirrorMark::Pending)
+                    .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
                 let report = engine
                     .run_mirror(host.as_ref(), PlanMode::MirrorRemote)
                     .await;
                 eprintln!(
-                    "取り込み: {:?} (ダウンロード {}、失敗 {})",
+                    "import: {:?} (downloaded {}, failed {})",
                     report.outcome,
                     report.downloaded.len(),
                     report.failed.len()
                 );
                 if report.outcome != RunOutcome::Done || !report.failed.is_empty() {
                     return Err(format!(
-                        "NAS の内容を取り込めませんでした: {:?} {:?}",
-                        report.outcome, report.failed
+                        "NAS の内容を取り込めませんでした: {:?} (失敗 {} 件)",
+                        report.outcome,
+                        report.failed.len()
                     ));
                 }
+                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                    .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
+            } else if mark == MirrorMark::Absent {
+                // The folder already had data when the NAS was first set: never import over it.
+                MirrorMark::write(&config.state_dir, MirrorMark::Done)
+                    .map_err(|e| format!("状態のフォルダに書けません: {e}"))?;
             }
             sync_loop = Some(tokio::spawn(engine.clone().run_loop(host.clone())));
             Arc::new(EngineRequester(engine.clone()))
         }
         None => {
-            eprintln!("NAS が未設定なので同期しません");
+            eprintln!("no NAS configured: sync is off");
             Arc::new(NoSync)
         }
     };
@@ -145,13 +197,13 @@ pub async fn run(config: Config) -> Result<(), String> {
         .await
         .map_err(|e| format!("{} で待ち受けられません: {e}", config.listen))?;
     eprintln!(
-        "待ち受け中: {} (/mcp)",
+        "listening on {} (/mcp)",
         listener.local_addr().unwrap_or(config.listen)
     );
     let served = axum::serve(listener, router(service))
         .with_graceful_shutdown(shutdown_signal())
         .await;
-    eprintln!("終了します");
+    eprintln!("shutting down");
     // Stop the sync loop explicitly rather than relying on the runtime being dropped.
     if let Some(handle) = sync_loop {
         handle.abort();
@@ -213,10 +265,26 @@ mod tests {
 
     #[test]
     fn initial_mirror_only_for_a_fresh_folder_with_a_nas() {
-        assert!(needs_initial_mirror(false, true));
-        assert!(!needs_initial_mirror(true, true));
-        assert!(!needs_initial_mirror(false, false));
-        assert!(!needs_initial_mirror(true, false));
+        use MirrorMark::*;
+        assert!(needs_initial_mirror(false, true, Absent));
+        assert!(!needs_initial_mirror(true, true, Absent));
+        assert!(!needs_initial_mirror(false, false, Absent));
+        assert!(!needs_initial_mirror(true, false, Absent));
+        // A first import that did not finish stays fresh, even with part of the files in.
+        assert!(needs_initial_mirror(true, true, Pending));
+        assert!(needs_initial_mirror(false, true, Pending));
+        assert!(!needs_initial_mirror(false, true, Done));
+        assert!(!needs_initial_mirror(true, true, Done));
+    }
+
+    #[test]
+    fn the_mirror_marker_lives_in_the_state_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Absent);
+        MirrorMark::write(tmp.path(), MirrorMark::Pending).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Pending);
+        MirrorMark::write(tmp.path(), MirrorMark::Done).unwrap();
+        assert_eq!(MirrorMark::read(tmp.path()), MirrorMark::Done);
     }
 
     #[test]
