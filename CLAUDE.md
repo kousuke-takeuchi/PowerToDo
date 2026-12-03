@@ -32,10 +32,11 @@ src/                画面 (React、TypeScript)
   components/       部品
   stories/          Storybook の画面一覧
 src-tauri/          Rust と Tauri の設定
-  src/domain/       型、ビュー、繰り返し、クイック追加の解釈 (入出力なし)
-  src/store/        xlsx、コメント、添付の読み書き、見張り
+  core/             Tauri を使わない部分 (domain、store、同期のエンジンと WebDAV)。crate は powertodo-core
+    src/domain/     型、ビュー、繰り返し、クイック追加の解釈 (入出力なし)
+    src/store/      xlsx、コメント、添付の読み書き、見張り
   src/commands/     画面から呼ぶコマンド、保存の予約
-  src/sync/         同期 (WebDAV、Google Drive、合わせ、Tailscale)
+  src/sync/         Google Drive、OAuth、キーチェーン、Tailscale (同期のエンジン、WebDAV、合わせは core)
   src/scheduler/    リマインダーと通知
   plugins/ios/      iOS の Swift のプラグイン
   gen/apple/        Xcode のプロジェクト (project.yml から作る)
@@ -53,7 +54,7 @@ npm run tauri dev               # デスクトップのアプリを起動する 
 npm run test:web                # 画面の純粋な処理のテスト
 npm run test:docs               # 文書のリンクと mermaid の検査
 npx tsc --noEmit                # 型の検査
-cd src-tauri && cargo test      # Rust のテスト (先にサイドカーが要る)
+cd src-tauri && cargo test --workspace # Rust のテスト (先にサイドカーが要る)
 cd tailnet && go test ./...     # サイドカーのテスト
 npm run storybook               # 画面一覧 (http://localhost:6006)
 npm run build-storybook && npm run check:stories   # storyboard の画面がすべてストーリーにあるか
