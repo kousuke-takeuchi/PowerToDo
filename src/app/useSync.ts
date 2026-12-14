@@ -20,8 +20,9 @@ const BACKEND_NAMES: Record<SyncBackend, string> = { gdrive: "Google Drive", nas
 
 /**
  * 同期の状態と操作 (Phase 4)。`sync-status` は常に聞き、設定 (`sync_settings`) と Tailscale の状態
- * (`tailnet_status` / `tailnet-status`) は `active` の間と、片方が空に見えて同期が止まっている間だけ読む
- * (設定を読むとキーチェーンに触れるので、使わない起動では触れない)。
+ * (`tailnet_status` / `tailnet-status`) は `active` の間と、同期が止まって見える間 (suspect / offline / error) だけ読む
+ * (表示を押したとき、同期先と Tailscale の状態で「つなぎ直す」か「設定を開く」かを決めるため。
+ * 設定を読むとキーチェーンに触れるので、同期が動いている起動では触れない)。
  * パスワードはここでも持たない: 「確かめる」の引数として通すだけで、ログにも保存にも出さない。
  */
 export function useSync({ active, onNotice }: Options) {
@@ -390,13 +391,16 @@ export function useSync({ active, onNotice }: Options) {
       "retry",
       async () => {
         await api.tailnetRetry();
+        const failed = new Error("Tailscale に接続できませんでした");
         for (let i = 0; i < RECONNECT_WAIT_SECS; i++) {
-          const t = await api.tailnetStatus();
+          const t = await api.tailnetStatus().catch(() => {
+            throw failed;
+          });
           if (alive.current) applyTailnet(t);
           if (t.state === "running") return;
-          await new Promise((r) => window.setTimeout(r, 1000));
+          if (i < RECONNECT_WAIT_SECS - 1) await new Promise((r) => window.setTimeout(r, 1000));
         }
-        throw new Error("Tailscale に接続できませんでした");
+        throw failed;
       },
       (m) => noticeRef.current?.(m, "error"),
     );
