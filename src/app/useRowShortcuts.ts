@@ -30,6 +30,7 @@ export function useRowShortcuts({
   openCross,
   expandApi,
   enabled,
+  sync,
   navigate,
   openQuickAdd,
   openSearch,
@@ -62,6 +63,8 @@ export function useRowShortcuts({
   openCross: (t: Task) => void;
   expandApi: { current: ExpandApi | null };
   enabled: boolean;
+  /** ⌘R / Ctrl+R (同期の表示を押したときと同じ)。 */
+  sync?: () => void;
   navigate: (target: Nav) => void;
   openQuickAdd: () => void;
   openSearch: () => void;
@@ -175,6 +178,7 @@ export function useRowShortcuts({
     addSection,
     row,
     enabled,
+    sync,
   });
   return { focusedTask, openAny, deleteAny };
 }

@@ -68,6 +68,30 @@ pub fn client() -> Option<(&'static str, &'static str)> {
     ))
 }
 
+/// Which client issues the tokens of this build: the iOS app logs in with the iOS client, desktops
+/// with the desktop client. Shared with other devices in the common workbook (`for_client`).
+pub const ISSUING_CLIENT: &str = if cfg!(target_os = "ios") {
+    "ios"
+} else {
+    "desktop"
+};
+
+fn for_client_with(
+    kind: &str,
+    is_ios: bool,
+    desktop: Option<(&str, &str)>,
+    ios_id: Option<&str>,
+) -> Option<Result<GoogleOAuth, OAuthError>> {
+    match kind {
+        "ios" => Some(GoogleOAuth::public_client(ios_id?, Endpoints::default())),
+        "desktop" if !is_ios => {
+            let (id, secret) = desktop?;
+            Some(GoogleOAuth::new(id, secret, Endpoints::default()))
+        }
+        _ => None,
+    }
+}
+
 /// The iOS client id embedded at build time (no secret: an installed-app client of type iOS), or
 /// `None` for a build made without `google-oauth-ios.plist`.
 pub fn ios_client_id() -> Option<&'static str> {
@@ -283,6 +307,19 @@ impl GoogleOAuth {
             let (id, secret) = client()?;
             Some(Self::new(id, secret, Endpoints::default()))
         }
+    }
+
+    /// The client that issued a token of kind `kind` (`ISSUING_CLIENT` of the device that logged
+    /// in), against Google's real endpoints: `"ios"` is the id-only iOS client (every platform
+    /// embeds its id); `"desktop"` is the desktop client with its secret, `None` on iOS. `None`
+    /// too for an unknown kind or a build made without the matching file.
+    pub fn for_client(kind: &str) -> Option<Result<Self, OAuthError>> {
+        #[cfg(not(target_os = "ios"))]
+        let desktop = client();
+        // The desktop client (with its secret) is not in the iOS binary.
+        #[cfg(target_os = "ios")]
+        let desktop = None;
+        for_client_with(kind, cfg!(target_os = "ios"), desktop, ios_client_id())
     }
 
     fn authorization_url(
@@ -888,6 +925,27 @@ mod tests {
 
     fn oauth(server: &MockServer) -> GoogleOAuth {
         GoogleOAuth::new("client-id-123", SECRET, endpoints(server)).unwrap()
+    }
+
+    #[test]
+    fn for_client_picks_the_issuing_client_and_never_the_desktop_one_on_ios() {
+        let desktop = Some(("desktop-id", "desktop-secret"));
+        let ios = Some("ios-id");
+        assert!(for_client_with("ios", false, desktop, ios).is_some());
+        assert!(for_client_with("ios", true, None, ios).is_some());
+        assert!(for_client_with("ios", false, desktop, None).is_none());
+        assert!(for_client_with("desktop", false, desktop, ios).is_some());
+        assert!(for_client_with("desktop", false, None, ios).is_none());
+        assert!(for_client_with("desktop", true, desktop, ios).is_none());
+        assert!(for_client_with("other", false, desktop, ios).is_none());
+        assert_eq!(
+            ISSUING_CLIENT,
+            if cfg!(target_os = "ios") {
+                "ios"
+            } else {
+                "desktop"
+            }
+        );
     }
 
     fn id_token(email: &str) -> String {

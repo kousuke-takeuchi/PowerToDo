@@ -58,6 +58,8 @@ async fn start() -> Server {
             parent_no: None,
             rrule: None,
             reminders: vec![],
+            weight: None,
+            estimate_minutes: None,
         },
     )
     .unwrap();

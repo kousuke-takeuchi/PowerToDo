@@ -13,6 +13,7 @@
 | [技術](tech-stack.md) | 使うライブラリと、その役割 |
 | [リリース](release.md) | 配布物の作り方、署名鍵、Google の OAuth クライアント、Tailscale のサイドカー |
 | [iOS のビルド](ios-build.md) | iPhone への入れ方、署名、TestFlight、Google ログイン |
+| [手で確かめること](hand-checks.md) | 実機で確かめる項目 |
 | [ライセンス](third-party-licenses.md) | 依存するものと、そのライセンス |
 | [調査メモ](research/) | Excel の形、Todoist の見た目と操作、iOS と Tailscale の調査 |
 

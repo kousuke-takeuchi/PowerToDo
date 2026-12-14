@@ -110,6 +110,8 @@ pub fn quick_add_into(
         parent_no: place.parent_no,
         rrule: parsed.rrule.clone(),
         reminders: Vec::new(),
+        weight: parsed.weight,
+        estimate_minutes: parsed.estimate_minutes,
     };
     let view = store.add_task(&project, input)?;
     let no = view.tasks.iter().map(|t| t.no).max().unwrap_or(0);
@@ -310,5 +312,14 @@ mod tests {
         assert!(matches!(err, AppError::NotFound { .. }));
         let err = quick_add_in(&mut store, "  ", INBOX, d("2026-10-14")).unwrap_err();
         assert!(matches!(err, AppError::Invalid { .. }));
+    }
+
+    #[test]
+    fn quick_add_sets_weight_and_estimate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = open_store(tmp.path());
+        let out = quick_add_in(&mut store, "x w2 ~15m", INBOX, d("2026-10-14")).unwrap();
+        let t = out.view.tasks.iter().find(|t| t.no == out.no).unwrap();
+        assert_eq!((t.weight, t.estimate_minutes), (Some(2), Some(15)));
     }
 }

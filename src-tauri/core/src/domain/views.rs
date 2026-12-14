@@ -102,6 +102,15 @@ pub fn today_count(tasks: &[Task], today: NaiveDate) -> u32 {
         .count() as u32
 }
 
+/// The icon badge for `days` days from `today`: entry 0 is today's count, the rest are the counts
+/// each following midnight will show (open tasks due on or before that day).
+pub fn badge_plan(tasks: &[Task], today: NaiveDate, days: u32) -> Vec<(NaiveDate, u32)> {
+    (0..days)
+        .filter_map(|i| today.checked_add_days(Days::new(i as u64)))
+        .map(|day| (day, today_count(tasks, day)))
+        .collect()
+}
+
 /// `days` groups starting at `from`; days without tasks are included (the view shows an add row).
 pub fn upcoming(tasks: &[Task], from: NaiveDate, days: u32) -> Vec<DayGroup> {
     let rows: Vec<&Task> = visible_open_rows(tasks).collect();
@@ -180,6 +189,9 @@ mod tests {
             created_at: NaiveDateTime::default(),
             completed_at: None,
             extra: Default::default(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         }
     }
 
@@ -319,5 +331,31 @@ mod tests {
         assert_eq!(today_count(&tasks, t), 1);
         let g = upcoming(&tasks, t, 2);
         assert_eq!(g[1].tasks.iter().map(|x| x.no).collect::<Vec<_>>(), vec![3]);
+    }
+
+    fn done(mut t: Task) -> Task {
+        t.progress = 100;
+        t
+    }
+
+    fn subtask_due(no: u32, parent: u32, due: &str) -> Task {
+        task(no, "a", Some(due), 4, 0, Some(parent))
+    }
+
+    #[test]
+    fn badge_plan_counts_each_midnight() {
+        let t = d("2026-12-14");
+        let tasks = vec![
+            task_due(1, d("2026-12-13")),
+            task_due(2, d("2026-12-14")),
+            task_due(3, d("2026-12-15")),
+            done(task_due(4, d("2026-12-14"))),
+            subtask_due(5, 2, "2026-12-16"),
+        ];
+        assert_eq!(
+            badge_plan(&tasks, t, 3),
+            vec![(d("2026-12-14"), 2), (d("2026-12-15"), 3), (d("2026-12-16"), 4)]
+        );
+        assert!(badge_plan(&tasks, t, 0).is_empty());
     }
 }

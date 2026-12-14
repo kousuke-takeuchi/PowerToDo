@@ -61,6 +61,9 @@ export type MobileSettingsProps = {
   onDisplayName?: AccountPaneProps["onSaveDisplayName"];
   displayNameBusy?: boolean;
   displayNameError?: string | null;
+  /** 「アイコンのバッジ」(iPhone だけ。省略すると行を出さない)。 */
+  iconBadge?: { on: boolean; busy?: boolean; error?: string | null };
+  onToggleIconBadge?: (on: boolean) => void;
   /** 「全般」(起動時に開く画面)。 */
   general?: GeneralPaneProps;
   /** 「Google カレンダー」(spec 2026-11-27): カレンダー用のアカウント。 */
@@ -83,7 +86,7 @@ const ON_OFF = [
 
 /** M-07: 設定。同期 / 通知 / 外観 / アカウントのグループ (行 44)。ヘッダーの同期アイコンは cloud-off (オフラインの例)。タブは選択なし。 */
 export function MobileSettings(props: MobileSettingsProps = {}) {
-  const { sync, notifications, onToggleNotifications, onRequestPermission, displayName, onDisplayName, displayNameBusy, displayNameError, general, calendar, dataDirHint, onBack, fill, banner, overlay, onTabChange, today } = props;
+  const { sync, notifications, onToggleNotifications, onRequestPermission, iconBadge, onToggleIconBadge, displayName, onDisplayName, displayNameBusy, displayNameError, general, calendar, dataDirHint, onBack, fill, banner, overlay, onTabChange, today } = props;
   // どれかの props があれば実データの画面 (SyncPane などの部品を縦長の幅で並べる)。無ければ Phase 0 の絵のまま。
   const live = !!(sync || notifications || onDisplayName || general || calendar || dataDirHint);
   return (
@@ -125,6 +128,18 @@ export function MobileSettings(props: MobileSettingsProps = {}) {
                   </Row>
                 )}
                 {notifications.error && <div role="alert" style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-danger)" }}>{notifications.error}</div>}
+              </Section>
+            )}
+            {notifications && iconBadge && (
+              <Section label="アイコンのバッジ">
+                <Segmented
+                  options={[...ON_OFF]}
+                  value={iconBadge.on ? "on" : "off"}
+                  onChange={(v) => !iconBadge.busy && onToggleIconBadge?.(v === "on")}
+                  ariaLabel="アイコンのバッジ"
+                />
+                <Desc>今日と期限切れのタスクの数を、アプリのアイコンに出します</Desc>
+                {iconBadge.error && <div role="alert" style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-danger)" }}>{iconBadge.error}</div>}
               </Section>
             )}
             {notifications && <NotificationCheck active={!!onBack} />}

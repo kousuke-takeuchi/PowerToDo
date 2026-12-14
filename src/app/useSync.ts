@@ -14,12 +14,15 @@ type Options = {
   onNotice?: (text: string, tone: "info" | "error") => void;
 };
 
+const RECONNECT_WAIT_SECS = 20;
+
 const BACKEND_NAMES: Record<SyncBackend, string> = { gdrive: "Google Drive", nas: "Synology NAS", none: "同期しない" };
 
 /**
  * 同期の状態と操作 (Phase 4)。`sync-status` は常に聞き、設定 (`sync_settings`) と Tailscale の状態
- * (`tailnet_status` / `tailnet-status`) は `active` の間と、片方が空に見えて同期が止まっている間だけ読む
- * (設定を読むとキーチェーンに触れるので、使わない起動では触れない)。
+ * (`tailnet_status` / `tailnet-status`) は `active` の間と、同期が止まって見える間 (suspect / offline / error) だけ読む
+ * (表示を押したとき、同期先と Tailscale の状態で「つなぎ直す」か「設定を開く」かを決めるため。
+ * 設定を読むとキーチェーンに触れるので、同期が動いている起動では触れない)。
  * パスワードはここでも持たない: 「確かめる」の引数として通すだけで、ログにも保存にも出さない。
  */
 export function useSync({ active, onNotice }: Options) {
@@ -54,7 +57,8 @@ export function useSync({ active, onNotice }: Options) {
     };
   }, []);
 
-  const wanted = active || !!status?.suspect;
+  // 同期が止まって見える (offline / error) ときも読む: 表示を押したときに、Tailscale を つなぎ直すか決めるため
+  const wanted = active || !!status?.suspect || status?.state === "offline" || status?.state === "error";
 
   // ---- sync-status: 常に (競合の通知は App の useSyncConflicts が聞く) ----
   useEffect(() => {
@@ -378,6 +382,31 @@ export function useSync({ active, onNotice }: Options) {
     [run],
   );
 
+  /**
+   * 左下の同期の表示 / ⌘R で Tailscale が切れているとき: つなぎ直し、`running` になるまで (最長 20 秒) 待ってから同期する。
+   * 待ちの間は `busy` が `retry` になり、押しても二重に動かない。つながらなければ画面の通知に出す。
+   */
+  const syncOrReconnect = useCallback(async (): Promise<void> => {
+    const connected = await run(
+      "retry",
+      async () => {
+        await api.tailnetRetry();
+        const failed = new Error("Tailscale に接続できませんでした");
+        for (let i = 0; i < RECONNECT_WAIT_SECS; i++) {
+          const t = await api.tailnetStatus().catch(() => {
+            throw failed;
+          });
+          if (alive.current) applyTailnet(t);
+          if (t.state === "running") return;
+          if (i < RECONNECT_WAIT_SECS - 1) await new Promise((r) => window.setTimeout(r, 1000));
+        }
+        throw failed;
+      },
+      (m) => noticeRef.current?.(m, "error"),
+    );
+    if (connected) await syncNow(true);
+  }, [run, applyTailnet, syncNow]);
+
   const recover = useCallback(
     (mode: SyncRecoverMode) => {
       const q = recoverQuestion(mode, targetName(settingsRef.current?.backend));
@@ -453,6 +482,7 @@ export function useSync({ active, onNotice }: Options) {
     check,
     reloadSettings,
     syncNow,
+    syncOrReconnect,
     recover,
   };
 }

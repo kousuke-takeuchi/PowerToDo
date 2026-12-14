@@ -415,6 +415,7 @@ export function ProjectView({
       priority: t.priority,
       date: dueWithTime(t, today),
       recurring: onToggleDone && t.rrule ? true : undefined,
+      estimateMinutes: t.estimateMinutes,
       labels: t.labels,
       commentCount: commentCounts[`${t.project}/${t.no}`],
       attachmentCount: attachmentCounts[`${t.project}/${t.no}`],

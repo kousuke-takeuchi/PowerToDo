@@ -4,6 +4,7 @@ import QuickLook
 import SwiftRs
 import Tauri
 import UIKit
+import UserNotifications
 import WebKit
 
 private struct PathPayload: Encodable {
@@ -22,6 +23,20 @@ private struct AuthReply: Encodable {
 
 private struct PreviewArgs: Decodable {
   let path: String
+}
+
+private struct BadgeArgs: Decodable {
+  let count: Int
+}
+
+private struct BadgeAt: Decodable {
+  let id: String
+  let timestamp: Double
+  let count: Int
+}
+
+private struct BadgesArgs: Decodable {
+  let items: [BadgeAt]
 }
 
 /// QLPreviewController keeps its data source weakly: the plugin holds this one while the preview is up.
@@ -128,6 +143,42 @@ class PowerToDoIosPlugin: Plugin, ASWebAuthenticationPresentationContextProvidin
       controller.dataSource = source
       self.previewSource = source
       host.present(controller, animated: true)
+      invoke.resolve()
+    }
+  }
+
+  /// Sets the number on the app icon (0 hides it). The deployment target is iOS 16, where
+  /// `setBadgeCount` (iOS 17) does not exist.
+  @objc func setBadge(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(BadgeArgs.self)
+    if #available(iOS 17, *) {
+      UNUserNotificationCenter.current().setBadgeCount(args.count) { error in
+        if let error = error { invoke.reject(error.localizedDescription) } else { invoke.resolve() }
+      }
+    } else {
+      DispatchQueue.main.async {
+        UIApplication.shared.applicationIconBadgeNumber = args.count
+        invoke.resolve()
+      }
+    }
+  }
+
+  /// Replaces the badge-only notifications (ids starting with "badge-") with `items`: each sets the icon number at
+  /// its time, with no title, body or sound, so nothing is shown. Other pending requests (the reminders) are not touched.
+  @objc func scheduleBadges(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(BadgesArgs.self)
+    let center = UNUserNotificationCenter.current()
+    center.getPendingNotificationRequests { pending in
+      let old = pending.map { $0.identifier }.filter { $0.hasPrefix("badge-") }
+      center.removePendingNotificationRequests(withIdentifiers: old)
+      for item in args.items {
+        let content = UNMutableNotificationContent()
+        content.badge = NSNumber(value: item.count)
+        let date = Date(timeIntervalSince1970: item.timestamp)
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
+      }
       invoke.resolve()
     }
   }

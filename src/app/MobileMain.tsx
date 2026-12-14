@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
+import { usePlatform } from "./platform";
 import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
@@ -66,6 +67,7 @@ import { useSync } from "./useSync";
 import { AttachmentEnvContext } from "./attachments/env";
 import { useAttachmentCounts, useAttachmentEnv, useNoteFiles } from "./useAttachments";
 import type { SyncConflicts } from "./useSyncConflicts";
+import { syncAction } from "./syncAction";
 import { formatSynced, syncErrorText, targetName } from "./syncText";
 
 type Flash = { text: string; tone: "error" | "info" };
@@ -130,6 +132,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   // クイック追加の上に重ねるシート (リマインダー、チップの一覧: spec 2026-11-22 §1)
   const [qaPicker, setQaPicker] = useState<"reminder" | InsertKind | null>(null);
   const [permission, setPermission] = useState<NotificationPermission>("granted");
+  // アイコンのバッジ (iPhone だけ): 設定を開くときに端末の設定を読む
+  const isIos = usePlatform().os === "ios";
+  const [iconBadge, setIconBadge] = useState<{ on: boolean; busy: boolean; error: string | null }>({ on: true, busy: false, error: null });
 
   const { summaries, displayName, refreshSummaries, loadDisplayName, counts } = useSummaries(app, today);
 
@@ -143,16 +148,25 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const sync = useSync({ active: settingsOpen, onNotice: (text, tone) => setFlash({ text, tone }) });
   const syncStatus = sync.status;
   const syncState = syncStatus?.state ?? "off";
-  const syncClickable = syncState === "error" && !syncStatus?.suspect && !syncStatus?.authRejected;
+  const syncAct = syncAction({
+    state: syncState,
+    backend: sync.settings?.backend ?? (syncState === "off" ? "none" : "gdrive"),
+    tailnet: sync.tailnet?.state ?? null,
+    suspect: syncStatus?.suspect,
+    authRejected: syncStatus?.authRejected,
+    paused: syncStatus?.paused,
+    busy: !!sync.busy,
+  });
+  const syncClickable = syncAct === "sync" || syncAct === "reconnect";
   const [dismissedSyncError, setDismissedSyncError] = useState<string | null>(null);
   useEffect(() => {
     if (syncState !== "error") setDismissedSyncError(null);
   }, [syncState]);
-  // ヘッダーの同期アイコン: エラーのうち「今すぐ同期」で直らないもの (片側が空 / 認証の拒否) は設定の同期を開く。それ以外は今すぐ同期。
-  const syncNeedsSettings = !!syncStatus?.suspect || (syncState === "error" && !!syncStatus?.authRejected);
+  // ヘッダーの同期アイコン / ドロワーの同期: 状態に応じて今すぐ同期、Tailscale のつなぎ直し、設定の同期 (syncAction)。
   const headerSync = () => {
-    if (syncNeedsSettings) push({ kind: "settings" });
-    else if (syncState !== "syncing") void sync.syncNow(true);
+    if (syncAct === "settings") push({ kind: "settings" });
+    else if (syncAct === "reconnect") void sync.syncOrReconnect();
+    else if (syncAct === "sync") void sync.syncNow(true);
   };
   const syncErrorMessage =
     syncState === "error" && !syncStatus?.suspect && syncStatus?.message && syncStatus.message !== dismissedSyncError ? syncStatus.message : null;
@@ -210,6 +224,20 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
       .then(setPermission)
       .catch(() => undefined);
   }, [settingsOpen]);
+  useEffect(() => {
+    if (!settingsOpen || !isIos) return;
+    api
+      .iconBadge()
+      .then((on) => setIconBadge((b) => ({ ...b, on })))
+      .catch(() => undefined);
+  }, [settingsOpen, isIos]);
+  const toggleIconBadge = (on: boolean) => {
+    setIconBadge({ on, busy: true, error: null });
+    api
+      .setIconBadge(on)
+      .then(() => setIconBadge({ on, busy: false, error: null }))
+      .catch((e) => setIconBadge({ on: !on, busy: false, error: errorMessage(e) }));
+  };
   const toggleNotifications = (enabled: boolean) => {
     settingsPanes.notifications.onToggle?.(enabled);
     // まだ聞いていないときは、オンにしたところで許可を求める
@@ -608,7 +636,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
         onSync={() => {
           setDrawerOpen(false);
-          if (syncState === "off") dispatchNav({ type: "open", screen: { kind: "settings" } });
+          if (syncAct === "settings") dispatchNav({ type: "open", screen: { kind: "settings" } });
           else headerSync();
         }}
         onGo={drawerGo}
@@ -918,6 +946,8 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         notifications={{ ...settingsPanes.notifications, permission }}
         onToggleNotifications={toggleNotifications}
         onRequestPermission={requestPermission}
+        iconBadge={isIos ? iconBadge : undefined}
+        onToggleIconBadge={toggleIconBadge}
         general={settingsPanes.general}
         displayName={settingsPanes.account.displayName}
         onDisplayName={settingsPanes.account.onSaveDisplayName}
@@ -1003,7 +1033,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         lastSyncedAt={formatSynced(syncStatus?.lastSynced)}
         syncOffText="同期オフ"
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
-        onSync={syncState === "off" ? () => push({ kind: "settings" }) : headerSync}
+        onSync={headerSync}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}

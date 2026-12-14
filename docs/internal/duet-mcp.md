@@ -110,7 +110,7 @@ npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --transport 
 | `search_tasks` | 読む | 題名、メモ、ラベルから言葉で探す |
 | `get_task` | 読む | 1 つのタスクを、サブタスクとコメントとともに返す (project と no で指す) |
 | `add_task` | 書く | クイック追加の書き方でタスクを足す |
-| `update_task` | 書く | タスクの項目を直す。渡した項目だけ変わる。空にするときは `clear` |
+| `update_task` | 書く | タスクの項目を直す。渡した項目だけ変わる。空にするときは `clear`。重さ `weight` (1〜5) と見積もり `estimate_minutes` (分、1〜1440) も直せる |
 | `complete_task` | 書く | 完了にする。繰り返しは次の日付へ進む。`done` を false にすると戻す |
 | `add_comment` | 書く | タスクにコメントを足す |
 | `list_docs` | 読む | プロジェクトのドキュメントの一覧 (本文なし) |

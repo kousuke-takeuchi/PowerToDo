@@ -153,6 +153,55 @@ impl CommonBook {
     }
 }
 
+/// Key prefix of a shared Google Calendar login in the 設定 sheet: `Googleカレンダー:<e-mail>`.
+pub const SHARED_CALENDAR_PREFIX: &str = "Googleカレンダー:";
+
+/// The refresh token of a Google Calendar account, shared through the common workbook so a
+/// second device does not need its own login. The value of the 設定 row is this as JSON
+/// (camelCase fields).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedCalendarLogin {
+    /// The OAuth client that issued the token: `ios` or `desktop`.
+    pub client: String,
+    pub token: String,
+    pub scope: String,
+    /// RFC 3339.
+    pub saved_at: String,
+}
+
+impl CommonBook {
+    /// `(e-mail, login)` of every readable shared login, in sheet order. A row whose value is not
+    /// valid JSON is left out (and kept in `extra_settings`).
+    pub fn shared_calendar_logins(&self) -> Vec<(String, SharedCalendarLogin)> {
+        self.extra_settings
+            .iter()
+            .filter_map(|(k, v)| {
+                let email = k.strip_prefix(SHARED_CALENDAR_PREFIX)?;
+                let login = serde_json::from_str(v).ok()?;
+                Some((email.to_string(), login))
+            })
+            .collect()
+    }
+
+    /// Adds or replaces the shared login of `email`.
+    pub fn set_shared_calendar_login(&mut self, email: &str, login: &SharedCalendarLogin) {
+        let key = format!("{SHARED_CALENDAR_PREFIX}{email}");
+        let Ok(value) = serde_json::to_string(login) else {
+            return;
+        };
+        match self.extra_settings.iter_mut().find(|(k, _)| *k == key) {
+            Some(row) => row.1 = value,
+            None => self.extra_settings.push((key, value)),
+        }
+    }
+
+    pub fn remove_shared_calendar_login(&mut self, email: &str) {
+        let key = format!("{SHARED_CALENDAR_PREFIX}{email}");
+        self.extra_settings.retain(|(k, _)| *k != key);
+    }
+}
+
 /// The rows of a sheet below its header row.
 #[derive(Default)]
 struct SheetRows {
@@ -878,6 +927,63 @@ mod tests {
         let back = read_common_book(&path).unwrap();
         assert_eq!(back.settings, book.settings);
         assert!(back.extra_settings.is_empty());
+    }
+
+    fn login(client: &str, token: &str) -> SharedCalendarLogin {
+        SharedCalendarLogin {
+            client: client.into(),
+            token: token.into(),
+            scope: "https://www.googleapis.com/auth/calendar.readonly".into(),
+            saved_at: "2026-12-14T09:00:00+09:00".into(),
+        }
+    }
+
+    #[test]
+    fn shared_calendar_login_is_set_read_back_after_a_write_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(COMMON_FILE);
+        let mut book = CommonBook::new_default();
+        book.set_shared_calendar_login("a@example.com", &login("ios", "fake-1"));
+        book.set_shared_calendar_login("a@example.com", &login("ios", "fake-2"));
+        assert_eq!(book.shared_calendar_logins().len(), 1);
+        write_common_book(&path, &book).unwrap();
+        let back = read_common_book(&path).unwrap();
+        assert_eq!(
+            back.shared_calendar_logins(),
+            vec![("a@example.com".to_string(), login("ios", "fake-2"))]
+        );
+        let (key, value) = &back.extra_settings[0];
+        assert_eq!(key, "Googleカレンダー:a@example.com");
+        assert!(value.contains("\"savedAt\""), "camelCase fields");
+        let mut back = back;
+        back.remove_shared_calendar_login("a@example.com");
+        assert!(back.shared_calendar_logins().is_empty());
+        assert!(back.extra_settings.is_empty());
+    }
+
+    #[test]
+    fn a_malformed_shared_login_value_is_skipped_and_kept_with_other_unknown_rows() {
+        let mut book = CommonBook::new_default();
+        book.extra_settings.push(("通知音".into(), "オン".into()));
+        book.extra_settings.push((
+            "Googleカレンダー:bad@example.com".into(),
+            "{not json".into(),
+        ));
+        book.set_shared_calendar_login("a@example.com", &login("desktop", "fake"));
+        let got = book.shared_calendar_logins();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, "a@example.com");
+        book.remove_shared_calendar_login("a@example.com");
+        assert_eq!(
+            book.extra_settings,
+            vec![
+                ("通知音".to_string(), "オン".to_string()),
+                (
+                    "Googleカレンダー:bad@example.com".to_string(),
+                    "{not json".to_string()
+                ),
+            ]
+        );
     }
 
     #[test]

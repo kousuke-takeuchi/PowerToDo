@@ -1,6 +1,6 @@
 import type React from "react";
 import { useRef, useState } from "react";
-import { AlignLeft, Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, Copy, Ellipsis, Flag, Hash, Inbox, MessageSquare, Paperclip, Plus, Send, Tag, Trash2 } from "lucide-react";
+import { AlignLeft, Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, Copy, Ellipsis, Flag, Hash, Inbox, MessageSquare, Paperclip, Plus, Send, Tag, Timer, Trash2, Weight } from "lucide-react";
 import { AddTaskRow } from "../../components/AddTaskRow";
 import { TextField } from "../../components/TextField";
 import { Button } from "../../components/Button";
@@ -24,6 +24,9 @@ import { MobileShell } from "./MobileShell";
 import { MoveSheet } from "./MoveSheet";
 import { mobileRowProps } from "./rowProps";
 import { PrioritySheet } from "./PrioritySheet";
+import { EstimateSheet } from "./EstimateSheet";
+import { WeightSheet } from "./WeightSheet";
+import { formatEstimate } from "../../app/estimate";
 import { ReminderSheet } from "./ReminderSheet";
 import { TEXT_SHEET_FORM, TextSheet } from "./TextSheet";
 
@@ -89,7 +92,7 @@ export type MobileTaskDetailProps = {
   sections?: Section[];
 };
 
-type DetailSheet = "comments" | "title" | "note" | "move" | "start" | "date" | "priority" | "label" | "reminder" | "recurrence" | "subtask" | "delete" | "menu" | null;
+type DetailSheet = "comments" | "title" | "note" | "move" | "start" | "date" | "priority" | "weight" | "estimate" | "label" | "reminder" | "recurrence" | "subtask" | "delete" | "menu" | null;
 const sheetName: Record<NonNullable<DetailSheet>, string> = {
   comments: "コメント",
   title: "名前",
@@ -98,6 +101,8 @@ const sheetName: Record<NonNullable<DetailSheet>, string> = {
   start: "開始日",
   date: "期限",
   priority: "優先度",
+  weight: "重さ",
+  estimate: "見積もり",
   label: "ラベル",
   reminder: "リマインダー",
   recurrence: "繰り返し",
@@ -258,6 +263,8 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
               />
             )}
             {sheet === "priority" && <PrioritySheet value={task.priority} onChange={(priority) => onChange?.({ priority })} onClose={closeSheet} />}
+            {sheet === "weight" && <WeightSheet value={task.weight} onChange={(weight) => onChange?.({ weight })} onClose={closeSheet} />}
+            {sheet === "estimate" && <EstimateSheet value={task.estimateMinutes} onChange={(estimateMinutes) => onChange?.({ estimateMinutes })} onClose={closeSheet} />}
             {sheet === "label" && <LabelSheet labels={labels} value={task.labels} onChange={(l) => onChange?.({ labels: l })} />}
             {sheet === "reminder" && <ReminderSheet value={task.reminders} onChange={(r) => onChange?.({ reminders: r })} />}
             {sheet === "recurrence" && (
@@ -353,13 +360,17 @@ export function MobileTaskDetail({ task, subtasks, project, section, onBack, liv
           <Field onClick={open("start")} label="開始日を変更" icon={CalendarRange} text={startText} textColor={startColor} />
           <Field onClick={open("date")} label="期限を変更" icon={Calendar} iconColor={dueColor} text={dueText + (task.rrule ? ` · ${task.rruleLabel ?? recurrenceLabel(task.rrule)}` : "")} textColor={due ? dueColor : "var(--color-text-muted)"} />
           {task.priority !== 4 && <Field onClick={open("priority")} label="優先度を変更" icon={Flag} iconColor={`var(--color-priority-${task.priority})`} text={`優先度 ${task.priority}`} />}
+          {task.weight !== undefined && <Field onClick={open("weight")} label="重さを変更" icon={Weight} text={`重さ ${task.weight}`} />}
+          {task.estimateMinutes !== undefined && <Field onClick={open("estimate")} label="見積もりを変更" icon={Timer} text={`見積もり ${formatEstimate(task.estimateMinutes)}`} />}
           {task.labels.length > 0 && <Field onClick={open("label")} label="ラベルを変更" icon={Tag} text={task.labels.map((l) => `@${l}`).join(" ")} />}
           {task.reminders.length > 0 && <Field onClick={open("reminder")} label="リマインダーを変更" icon={Bell} text={task.reminders.map(reminderLabel).join(", ")} />}
-          {editable && (!task.note || task.priority === 4 || task.labels.length === 0 || task.reminders.length === 0) && (
+          {editable && (!task.note || task.priority === 4 || task.weight === undefined || task.estimateMinutes === undefined || task.labels.length === 0 || task.reminders.length === 0) && (
             // The empty fields as chips: a tap opens the same sheet, and the field then shows as a row above.
             <div role="group" aria-label="項目を足す" style={{ display: "flex", gap: 8, overflowX: "auto", paddingTop: 10, margin: "0 -16px", paddingLeft: 16, paddingRight: 16, scrollbarWidth: "none" }}>
               {!task.note && <Chip icon={AlignLeft} label="説明" onClick={open("note")} />}
               {task.priority === 4 && <Chip icon={Flag} label="優先度" onClick={open("priority")} />}
+              {task.weight === undefined && <Chip icon={Weight} label="重さ" onClick={open("weight")} />}
+              {task.estimateMinutes === undefined && <Chip icon={Timer} label="見積もり" onClick={open("estimate")} />}
               {task.reminders.length === 0 && <Chip icon={Bell} label="リマインダー" onClick={open("reminder")} />}
               {task.labels.length === 0 && <Chip icon={Tag} label="ラベル" onClick={open("label")} />}
             </div>

@@ -104,6 +104,14 @@ fn merge_task(b: &Task, l: &Task, r: &Task, newer: Side) -> Task {
         created_at: pick(&b.created_at, &l.created_at, &r.created_at, newer),
         completed_at,
         extra: merge_extra(&b.extra, &l.extra, &r.extra, newer),
+        weight: pick(&b.weight, &l.weight, &r.weight, newer),
+        estimate_minutes: pick(
+            &b.estimate_minutes,
+            &l.estimate_minutes,
+            &r.estimate_minutes,
+            newer,
+        ),
+        kept_cells: merge_extra(&b.kept_cells, &l.kept_cells, &r.kept_cells, newer),
     }
 }
 
@@ -557,6 +565,9 @@ mod tests {
             created_at: NaiveDateTime::default(),
             completed_at: None,
             extra: Default::default(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         }
     }
 
@@ -640,6 +651,18 @@ mod tests {
             1,
         );
         assert_eq!(m2.book.tasks[0].title, "R");
+    }
+
+    #[test]
+    fn weight_and_estimate_merge_field_by_field() {
+        let b = book(vec![task(1, "牛乳")]);
+        let mut lt = task(1, "牛乳");
+        lt.weight = Some(3);
+        let mut rt = task(1, "牛乳");
+        rt.estimate_minutes = Some(45);
+        let m = merge_project(&b, &book(vec![lt]), &book(vec![rt]), Side::Local, 1);
+        assert_eq!(m.book.tasks[0].weight, Some(3));
+        assert_eq!(m.book.tasks[0].estimate_minutes, Some(45));
     }
 
     #[test]
@@ -819,6 +842,30 @@ mod tests {
         assert_eq!(m.holidays, l.holidays);
         assert_eq!(m.settings.display_name, "たろう");
         assert_eq!(m.settings.keep_in_tray, r.settings.keep_in_tray);
+    }
+
+    #[test]
+    fn shared_calendar_logins_added_on_two_devices_both_survive() {
+        use crate::store::common_book::SharedCalendarLogin;
+        let login = |client: &str| SharedCalendarLogin {
+            client: client.into(),
+            token: "fake-token".into(),
+            scope: "calendar.readonly".into(),
+            saved_at: "2026-12-14T09:00:00+09:00".into(),
+        };
+        let b = CommonBook::new_default();
+        let mut l = b.clone();
+        l.set_shared_calendar_login("a@example.com", &login("ios"));
+        let mut r = b.clone();
+        r.set_shared_calendar_login("b@example.com", &login("desktop"));
+        let m = merge_common(&b, &l, &r, Side::Remote);
+        let mut emails: Vec<String> = m
+            .shared_calendar_logins()
+            .into_iter()
+            .map(|(e, _)| e)
+            .collect();
+        emails.sort();
+        assert_eq!(emails, ["a@example.com", "b@example.com"]);
     }
 
     use crate::store::project_book::{HEADERS, TASK_SHEET, read_project_book};

@@ -132,6 +132,19 @@ jobs:
           umask 077
           printf '%s' "$OAUTH_JSON" > "$f"
           echo "POWERTODO_GOOGLE_OAUTH_JSON=$f" >> "$GITHUB_ENV"
+      - name: Google iOS OAuth client plist (from a secret, never printed)
+        shell: bash
+        env:
+          OAUTH_IOS_PLIST: ${{ secrets.GOOGLE_OAUTH_IOS_PLIST }}
+        run: |
+          if [ -z "$OAUTH_IOS_PLIST" ]; then
+            echo "::warning::GOOGLE_OAUTH_IOS_PLIST is not set: building without the iOS client (calendar logins shared by the iPhone are ignored)"
+            exit 0
+          fi
+          f="$RUNNER_TEMP/google-oauth-ios.plist"
+          umask 077
+          printf '%s' "$OAUTH_IOS_PLIST" > "$f"
+          echo "POWERTODO_GOOGLE_IOS_OAUTH_PLIST=$f" >> "$GITHUB_ENV"
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Runtime};
 
@@ -25,6 +25,15 @@ pub struct PathInfo {
     pub status: String,
     /// The interface types in use: `wifi`, `cellular`, `wiredEthernet`, `other`.
     pub interfaces: Vec<String>,
+}
+
+/// One badge-only notification: at `timestamp` (Unix seconds) the app icon number becomes `count`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BadgeAt {
+    /// Starts with `badge-`, so it never meets the reminder notifications' ids.
+    pub id: String,
+    pub timestamp: i64,
+    pub count: u32,
 }
 
 #[derive(Debug, thiserror::Error)]

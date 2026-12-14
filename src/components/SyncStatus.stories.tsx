@@ -50,6 +50,18 @@ export const Paused: Story = {
   ),
 };
 
+/** ツールチップ (`hint`): ホバーで「今すぐ同期 (⌘R)」。`detail` があれば、文言と詳細の後ろに続く。 */
+export const Hint: Story = {
+  args: { state: "synced" },
+  render: () => (
+    <div style={{ width: 248, display: "flex", flexDirection: "column", gap: 4, padding: 24 }}>
+      <SyncStatus state="synced" lastSyncedAt="09:41" hint="今すぐ同期 (⌘R)" onClick={() => undefined} />
+      <SyncStatus state="error" detail="接続がタイムアウトしました" hint="今すぐ同期 (⌘R)" onClick={() => undefined} />
+      <SyncStatus state="offline" lastSyncedAt="09:41" hint="今すぐ同期 (Ctrl+R)" compact onClick={() => undefined} />
+    </div>
+  ),
+};
+
 export const Playground: Story = {
   args: { state: "synced", lastSyncedAt: "09:41", compact: false },
   argTypes: { state: { control: "inline-radio", options: states } },

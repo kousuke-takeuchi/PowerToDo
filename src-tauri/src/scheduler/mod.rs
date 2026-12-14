@@ -21,6 +21,8 @@ use crate::store::common_book::Settings;
 pub use crate::store::fired::{Fired, ReminderItem, ReminderKey, ScheduledEntry};
 use crate::window;
 
+pub mod badge;
+
 /// How often the scheduler looks for due reminders.
 const PERIOD: StdDuration = StdDuration::from_secs(30);
 /// Until the data folder is open (the UI opens it with its first `app_state`), look this often,
@@ -565,7 +567,13 @@ fn tick(app: &AppHandle, look: Look) -> bool {
         );
     }
     #[cfg(target_os = "ios")]
-    reschedule(app);
+    {
+        if look == Look::Resumed {
+            badge::reset();
+        }
+        badge::update(app);
+        reschedule(app);
+    }
     true
 }
 
@@ -604,7 +612,7 @@ fn notify_summary(app: &AppHandle, count: usize) {
 }
 
 /// iOS: keeps the OS's scheduled notifications equal to the nearest [`IOS_SCHEDULE_LIMIT`]
-/// upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
+/// (less the badge's requests while it is on) upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
 /// previous ids are cancelled and the new ones registered. Permission is asked for the first
 /// time something is to be scheduled; when denied nothing is registered.
 #[cfg(target_os = "ios")]
@@ -620,6 +628,22 @@ pub fn reschedule(app: &AppHandle) {
     reschedule_with(app, &tasks, &settings, &data_dir);
 }
 
+/// iOS: brings the icon badge in line with the tasks now (a task or the setting changed). Runs off the
+/// calling thread (the plugin calls block); calls arriving while one is queued share it.
+#[cfg(target_os = "ios")]
+pub fn refresh_badge(app: &AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+    if QUEUED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        QUEUED.store(false, Ordering::Release);
+        badge::update(&app);
+    });
+}
+
 #[cfg(target_os = "ios")]
 fn reschedule_with(app: &AppHandle, tasks: &[Task], settings: &Settings, data_dir: &Path) {
     use tauri_plugin_notification::{PermissionState, Schedule};
@@ -629,7 +653,13 @@ fn reschedule_with(app: &AppHandle, tasks: &[Task], settings: &Settings, data_di
     let (plan, old_ids) = {
         let fired = state.lock_fired();
         let plan = if settings.notifications {
-            upcoming(tasks, &fired, now, settings, IOS_SCHEDULE_LIMIT)
+            upcoming(
+                tasks,
+                &fired,
+                now,
+                settings,
+                badge::reminder_limit(IOS_SCHEDULE_LIMIT, state.icon_badge()),
+            )
         } else {
             Vec::new()
         };
@@ -779,6 +809,9 @@ mod tests {
             created_at: NaiveDateTime::default(),
             completed_at: None,
             extra: Default::default(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         }
     }
 

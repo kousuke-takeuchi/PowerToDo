@@ -123,7 +123,13 @@ pub struct UpdateTaskParams {
     /// 繰り返しの規則 (RRULE)。
     #[serde(default)]
     pub rrule: Option<String>,
-    /// 空にする項目。due、due_time、start、note、rrule、labels のどれか。
+    /// 重さ (1〜5)。
+    #[serde(default)]
+    pub weight: Option<u8>,
+    /// 見積もり (分、1〜1440)。
+    #[serde(default)]
+    pub estimate_minutes: Option<u32>,
+    /// 空にする項目。due、due_time、start、note、rrule、labels、weight、estimate_minutes のどれか。
     #[serde(default)]
     pub clear: Vec<String>,
 }
@@ -321,7 +327,7 @@ impl PowerToDoTools {
     #[tool(
         name = "add_task",
         title = "タスクを足す",
-        description = "クイック追加の書き方 (日付、優先度、#プロジェクト、@ラベルなど) でタスクを足します。project を省くと、テキストの指定か受信箱に入ります。",
+        description = "クイック追加の書き方 (日付、優先度、#プロジェクト、@ラベルなど) でタスクを足します。w1〜w5 (重さ)、~30m または for 30m (見積もり) も書けます。project を省くと、テキストの指定か受信箱に入ります。",
         annotations(
             title = "タスクを足す",
             read_only_hint = false,
@@ -345,7 +351,7 @@ impl PowerToDoTools {
     #[tool(
         name = "update_task",
         title = "タスクを直す",
-        description = "タスクの項目を直します。渡した項目だけが変わります。項目を空にするときは clear に名前を入れます (due、due_time、start、note、rrule、labels)。日付は YYYY-MM-DD、時刻は HH:MM。",
+        description = "タスクの項目を直します。渡した項目だけが変わります。項目を空にするときは clear に名前を入れます (due、due_time、start、note、rrule、labels、weight、estimate_minutes)。日付は YYYY-MM-DD、時刻は HH:MM。weight は重さ (1〜5)、estimate_minutes は見積もり (分、1〜1440)。",
         annotations(
             title = "タスクを直す",
             read_only_hint = false,
@@ -365,6 +371,8 @@ impl PowerToDoTools {
             labels: p.labels,
             note: p.note,
             rrule: p.rrule,
+            weight: p.weight,
+            estimate_minutes: p.estimate_minutes,
             clear: p.clear,
         };
         self.run("update_task", move |s| {

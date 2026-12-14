@@ -51,3 +51,8 @@ test("a time that has passed today is red on the row", () => {
   assert.equal(mobileRowProps(t({ due: "2026-10-13", dueTime: "07:30" }), ctx).date?.tone, "danger");
   assert.equal(mobileRowProps(t({ due: "2026-10-13", dueTime: "09:30" }), ctx).date?.tone, "success");
 });
+
+test("estimate_is_carried_to_the_row", () => {
+  assert.equal(mobileRowProps(t({ estimateMinutes: 90 }), ctx).estimateMinutes, 90);
+  assert.equal(mobileRowProps(t({}), ctx).estimateMinutes, undefined);
+});

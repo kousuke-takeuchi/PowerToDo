@@ -111,7 +111,9 @@ pub struct TaskChanges {
     pub labels: Option<Vec<String>>,
     pub note: Option<String>,
     pub rrule: Option<String>,
-    /// Any of "due", "due_time", "start", "note", "rrule", "labels".
+    pub weight: Option<u8>,
+    pub estimate_minutes: Option<u32>,
+    /// Any of "due", "due_time", "start", "note", "rrule", "labels", "weight", "estimate_minutes".
     pub clear: Vec<String>,
 }
 
@@ -449,7 +451,16 @@ impl Service {
 
     /// Turns the request into a patch; every check happens here, before anything changes.
     fn build_patch(&self, c: &TaskChanges) -> AppResult<TaskPatch> {
-        const CLEARABLE: [&str; 6] = ["due", "due_time", "start", "note", "rrule", "labels"];
+        const CLEARABLE: [&str; 8] = [
+            "due",
+            "due_time",
+            "start",
+            "note",
+            "rrule",
+            "labels",
+            "weight",
+            "estimate_minutes",
+        ];
         for name in &c.clear {
             if !CLEARABLE.contains(&name.as_str()) {
                 return Err(invalid(format!(
@@ -466,6 +477,8 @@ impl Service {
             ("note", c.note.is_some()),
             ("rrule", c.rrule.is_some()),
             ("labels", c.labels.is_some()),
+            ("weight", c.weight.is_some()),
+            ("estimate_minutes", c.estimate_minutes.is_some()),
         ] {
             if set && clears(name) {
                 return Err(invalid(format!(
@@ -490,6 +503,18 @@ impl Service {
                 return Err(invalid("優先度は 1〜4 で指定してください"));
             }
             patch.priority = Some(Priority(p));
+        }
+        if let Some(w) = c.weight {
+            if !(1..=5).contains(&w) {
+                return Err(invalid("weight は 1〜5 です"));
+            }
+            patch.weight = Some(Some(w));
+        }
+        if let Some(m) = c.estimate_minutes {
+            if !(1..=1440).contains(&m) {
+                return Err(invalid("estimate_minutes は 1〜1440 です"));
+            }
+            patch.estimate_minutes = Some(Some(m));
         }
         let due_time = match &c.due_time {
             Some(v) => Some(
@@ -532,6 +557,12 @@ impl Service {
         }
         if clears("labels") {
             patch.labels = Some(Vec::new());
+        }
+        if clears("weight") {
+            patch.weight = Some(None);
+        }
+        if clears("estimate_minutes") {
+            patch.estimate_minutes = Some(None);
         }
         Ok(patch)
     }
@@ -717,6 +748,8 @@ mod tests {
             parent_no: None,
             rrule: None,
             reminders: vec![],
+            weight: None,
+            estimate_minutes: None,
         }
     }
 
@@ -1174,6 +1207,7 @@ mod tests {
                     note: Some("n".into()),
                     rrule: Some("FREQ=WEEKLY".into()),
                     clear: vec![],
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -1226,6 +1260,88 @@ mod tests {
         let disk = task_on_disk(&f, "仕事", 2);
         assert_eq!(disk.due, None);
         assert!(disk.labels.is_empty());
+    }
+
+    #[test]
+    fn weight_and_estimate_are_stored_shown_and_cleared() {
+        let f = fixture();
+        let t = f
+            .svc
+            .update_task(
+                "仕事",
+                2,
+                TaskChanges {
+                    weight: Some(4),
+                    estimate_minutes: Some(45),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(t.weight, Some(4));
+        assert_eq!(t.estimate_minutes, Some(45));
+        let json = serde_json::to_value(&f.svc.get_task("仕事", 2).unwrap().task).unwrap();
+        assert_eq!(json["weight"], 4);
+        assert_eq!(json["estimateMinutes"], 45);
+        let disk = task_on_disk(&f, "仕事", 2);
+        assert_eq!(disk.weight, Some(4));
+        assert_eq!(disk.estimate_minutes, Some(45));
+        let cleared = f
+            .svc
+            .update_task(
+                "仕事",
+                2,
+                TaskChanges {
+                    clear: vec!["weight".into(), "estimate_minutes".into()],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(cleared.weight, None);
+        assert_eq!(cleared.estimate_minutes, None);
+        let disk = task_on_disk(&f, "仕事", 2);
+        assert_eq!(disk.weight, None);
+        assert_eq!(disk.estimate_minutes, None);
+    }
+
+    #[test]
+    fn weight_and_estimate_out_of_range_are_refused() {
+        let f = fixture();
+        let cases = [
+            (
+                TaskChanges {
+                    weight: Some(9),
+                    ..Default::default()
+                },
+                "weight は 1〜5 です",
+            ),
+            (
+                TaskChanges {
+                    weight: Some(0),
+                    ..Default::default()
+                },
+                "weight は 1〜5 です",
+            ),
+            (
+                TaskChanges {
+                    estimate_minutes: Some(0),
+                    ..Default::default()
+                },
+                "estimate_minutes は 1〜1440 です",
+            ),
+            (
+                TaskChanges {
+                    estimate_minutes: Some(1441),
+                    ..Default::default()
+                },
+                "estimate_minutes は 1〜1440 です",
+            ),
+        ];
+        for (changes, expected) in cases {
+            let e = f.svc.update_task("仕事", 2, changes).unwrap_err();
+            assert!(matches!(e, AppError::Invalid { .. }), "{e:?}");
+            assert!(e.to_string().contains(expected), "{e} vs {expected}");
+        }
+        assert_saved(&f, 0);
     }
 
     #[test]

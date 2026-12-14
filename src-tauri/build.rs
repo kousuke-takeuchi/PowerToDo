@@ -68,13 +68,12 @@ fn link_ios_tailnet() {
 
 /// Embeds the Google OAuth client of the iOS app (an installed-app client of type iOS: a client
 /// id, no secret) from `POWERTODO_GOOGLE_IOS_OAUTH_PLIST`, else from `google-oauth-ios.plist`
-/// next to this file. Only for iOS targets; the desktop json is not read for iOS. Without the
-/// file nothing is embedded and the build passes: Google Drive is then unavailable. Only the
-/// `cargo:` lines are printed, never the value.
+/// next to this file. For every target: the iOS app uses it as its own client, and desktops
+/// use it to refresh the Google Calendar login the iPhone shares through the common workbook
+/// (an iOS client refreshes with the client id only, no secret, so nothing secret is embedded).
+/// Without the file nothing is embedded and the build passes: Google Drive is then unavailable
+/// on iOS. Only the `cargo:` lines are printed, never the value.
 fn embed_google_ios_oauth() {
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("ios") {
-        return;
-    }
     println!("cargo:rerun-if-env-changed=POWERTODO_GOOGLE_IOS_OAUTH_PLIST");
     let path = match std::env::var_os("POWERTODO_GOOGLE_IOS_OAUTH_PLIST") {
         Some(p) if !p.is_empty() => PathBuf::from(p),

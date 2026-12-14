@@ -179,6 +179,7 @@ export function useCrossRows({ tasks, onToggleDone, onOpenTask, date, focusedKey
           priority: t.priority,
           date: date?.(t),
           recurring: onToggleDone && t.rrule ? true : undefined,
+          estimateMinutes: t.estimateMinutes,
           project: t.project,
           section: t.category ?? undefined,
           projectColor: colors[t.project],

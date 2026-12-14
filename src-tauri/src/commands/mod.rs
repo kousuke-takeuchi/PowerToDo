@@ -135,6 +135,12 @@ impl AppState {
             .map(|s| (s.all_tasks(), s.settings(), s.paths().data_dir.clone()))
     }
 
+    /// Whether the app icon shows the task count (this device's setting).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub(crate) fn icon_badge(&self) -> bool {
+        self.lock_settings().icon_badge
+    }
+
     /// The open data folder (store lock taken and released).
     pub(crate) fn current_data_dir(&self) -> Option<PathBuf> {
         self.lock_store()
@@ -702,12 +708,16 @@ impl SyncHost for TauriSyncHost {
 
     fn projects_reloaded(&self, names: &[String]) {
         emit_changed(&self.app, names, ChangeReason::Sync);
+        #[cfg(target_os = "ios")]
+        crate::scheduler::refresh_badge(&self.app);
         // A re-read file can come back normalized (dirty).
         schedule_dirty(&self.app, &self.app.state::<AppState>());
     }
 
     fn project_list_changed(&self, common_reloaded: bool) {
         emit_projects_changed(&self.app, common_reloaded);
+        #[cfg(target_os = "ios")]
+        crate::scheduler::refresh_badge(&self.app);
         // An adopted file or a re-listed project dirties the common workbook.
         schedule_dirty(&self.app, &self.app.state::<AppState>());
     }
@@ -798,6 +808,8 @@ fn mutate<T>(
     if common || common_dirty {
         state.saver.schedule_common(app.clone());
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(app);
     Ok(out)
 }
 
@@ -1293,6 +1305,40 @@ pub async fn set_start_view(view: StartView, app: AppHandle) -> AppResult<()> {
     })?
 }
 
+/// Whether the app icon shows today's and overdue task count. Always `false` off iOS (there is no icon badge).
+#[tauri::command]
+pub async fn icon_badge(state: State<'_, AppState>) -> AppResult<bool> {
+    Ok(cfg!(target_os = "ios") && state.icon_badge())
+}
+
+/// Turns the icon badge on or off (this device's `settings.json`) and applies it at once.
+#[tauri::command]
+pub async fn set_icon_badge(on: bool, app: AppHandle) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        {
+            let _writer = state.sync_rt.lock_settings_write();
+            let next = AppSettings {
+                icon_badge: on,
+                ..state.lock_settings().clone()
+            };
+            next.save(state.app_data_dir())?;
+            *state.lock_settings() = next;
+        }
+        #[cfg(target_os = "ios")]
+        {
+            // The badge update asks for the permission; the reminders' room depends on the badge.
+            crate::scheduler::refresh_badge(&app);
+            crate::scheduler::reschedule(&app);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::Io {
+        message: format!("内部エラー: {e}"),
+    })?
+}
+
 /// Why watching the data folder could not start, or `None` while it runs (仕様 §7).
 #[tauri::command]
 pub async fn watch_status(state: State<'_, AppState>) -> AppResult<Option<String>> {
@@ -1434,8 +1480,10 @@ pub async fn reload_project(
         Ok((view, s.dirty_projects().contains(&name)))
     })?;
     if dirty {
-        state.saver.schedule(app, name);
+        state.saver.schedule(app.clone(), name);
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(&app);
     Ok(view)
 }
 
@@ -1984,8 +2032,10 @@ pub async fn quick_add(
         .saver
         .schedule(app.clone(), outcome.view.project.name.clone());
     if common_dirty {
-        state.saver.schedule_common(app);
+        state.saver.schedule_common(app.clone());
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(&app);
     Ok(outcome)
 }
 

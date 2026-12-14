@@ -15,6 +15,8 @@ export type SyncStatusProps = {
   errorText?: string;
   /** アプリの更新の準備で同期を止めているときの文言 (どの状態にも勝つ)。渡すとクリックできない。 */
   pausedText?: string;
+  /** ボタンのツールチップ (例: 「今すぐ同期 (⌘R)」)。`detail` があるときは、その後ろに続ける。 */
+  hint?: string;
 };
 
 type Def = {
@@ -33,7 +35,7 @@ const defs: Record<SyncState, Def> = {
   off: { Icon: CloudOff, iconColor: "var(--color-text-muted)", textColor: "var(--color-text-secondary)", text: () => "同期オフ · 未ログイン" },
 };
 
-export function SyncStatus({ state, lastSyncedAt, compact, onClick, detail, offText, errorText, pausedText }: SyncStatusProps) {
+export function SyncStatus({ state, lastSyncedAt, compact, onClick, detail, offText, errorText, pausedText, hint }: SyncStatusProps) {
   const d = defs[state];
   const text = pausedText ?? (state === "off" && offText ? offText : state === "error" && errorText ? errorText : d.text(lastSyncedAt));
   const icon = (
@@ -53,7 +55,7 @@ export function SyncStatus({ state, lastSyncedAt, compact, onClick, detail, offT
       type="button"
       onClick={pausedText ? undefined : onClick}
       aria-label={compact ? text : undefined}
-      title={detail ? `${text}\n${detail}` : compact ? text : undefined}
+      title={[compact || detail ? text : undefined, detail, state === "syncing" || pausedText ? undefined : hint].filter(Boolean).join("\n") || undefined}
       className="bg-transparent hover:bg-[var(--color-bg-hover)]"
       style={
         compact

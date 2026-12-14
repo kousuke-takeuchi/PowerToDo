@@ -7,7 +7,7 @@ import { isImeKey } from "../app/keys";
 import { useEscLayer } from "../app/layers";
 import { Button } from "../components/Button";
 
-export type QuickAddToken = { text: string; kind?: "date" | "priority" | "project" | "label" };
+export type QuickAddToken = { text: string; kind?: "date" | "priority" | "weight" | "estimate" | "project" | "label" };
 
 export type QuickAddDialogProps = {
   open: boolean;
@@ -32,6 +32,8 @@ export type QuickAddDialogProps = {
 const tokenStyle = {
   date: { color: "var(--color-success)", background: "var(--color-bg-hover)" },
   priority: { color: "var(--color-priority-1)", background: "var(--color-accent-soft)" },
+  weight: { color: "var(--color-priority-1)", background: "var(--color-accent-soft)" },
+  estimate: { color: "var(--color-priority-1)", background: "var(--color-accent-soft)" },
   project: { color: "var(--color-priority-3)", background: "var(--color-bg-hover)" },
   label: { color: "var(--color-text-secondary)", background: "var(--color-bg-hover)" },
 } as const;

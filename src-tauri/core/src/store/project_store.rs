@@ -1200,6 +1200,9 @@ impl ProjectStore {
                 created_at: ctx.now,
                 completed_at: None,
                 extra: BTreeMap::new(),
+                weight: input.weight.filter(|w| (1..=5).contains(w)),
+                estimate_minutes: input.estimate_minutes.filter(|m| (1..=1440).contains(m)),
+                kept_cells: BTreeMap::new(),
             };
             normalize_due(&mut task);
             apply_default_reminder(&mut task, &ctx.settings);
@@ -1302,6 +1305,14 @@ impl ProjectStore {
             }
             if let Some(v) = patch.order {
                 t.order = v;
+            }
+            if let Some(v) = patch.weight {
+                t.weight = v.filter(|w| (1..=5).contains(w));
+                t.kept_cells.remove("重さ");
+            }
+            if let Some(v) = patch.estimate_minutes {
+                t.estimate_minutes = v.filter(|m| (1..=1440).contains(m));
+                t.kept_cells.remove("見積もり(分)");
             }
             normalize_due(t);
             // A time was just added: give the task the default reminder (only when it has none
@@ -2238,6 +2249,8 @@ mod tests {
             parent_no: None,
             rrule: None,
             reminders: vec![],
+            weight: None,
+            estimate_minutes: None,
         }
     }
 
@@ -2308,6 +2321,64 @@ mod tests {
             .collect();
         ts.sort_by_key(|t| (t.order, t.no));
         ts.iter().map(|t| t.title.clone()).collect()
+    }
+
+    #[test]
+    fn add_task_stores_weight_and_estimate() {
+        let mut e = env();
+        let v = e
+            .store
+            .add_task(
+                INBOX,
+                TaskInput {
+                    weight: Some(2),
+                    estimate_minutes: Some(15),
+                    ..input("あ")
+                },
+            )
+            .unwrap();
+        assert_eq!(task(&v, 1).weight, Some(2));
+        assert_eq!(task(&v, 1).estimate_minutes, Some(15));
+    }
+
+    #[test]
+    fn update_task_sets_and_clears_weight_and_estimate() {
+        let mut e = env();
+        e.store.add_task(INBOX, input("あ")).unwrap();
+        let patch = TaskPatch {
+            weight: Some(Some(5)),
+            estimate_minutes: Some(Some(60)),
+            ..Default::default()
+        };
+        let v = e.store.update_task(INBOX, 1, patch).unwrap();
+        assert_eq!(task(&v, 1).weight, Some(5));
+        assert_eq!(task(&v, 1).estimate_minutes, Some(60));
+        let patch = TaskPatch {
+            weight: Some(None),
+            estimate_minutes: Some(None),
+            ..Default::default()
+        };
+        let v = e.store.update_task(INBOX, 1, patch).unwrap();
+        assert_eq!(task(&v, 1).weight, None);
+        assert_eq!(task(&v, 1).estimate_minutes, None);
+    }
+
+    #[test]
+    fn clearing_weight_drops_the_kept_cell() {
+        let mut e = env();
+        e.store.add_task(INBOX, input("あ")).unwrap();
+        e.store
+            .mutate(INBOX, |book, _| {
+                book.tasks[0].kept_cells.insert("重さ".into(), "6".into());
+                Ok(())
+            })
+            .unwrap();
+        let patch = TaskPatch {
+            weight: Some(None),
+            ..Default::default()
+        };
+        let v = e.store.update_task(INBOX, 1, patch).unwrap();
+        assert!(task(&v, 1).kept_cells.is_empty());
     }
 
     #[test]
@@ -2952,6 +3023,9 @@ mod tests {
             created_at: dt("2026-10-01T09:00"),
             completed_at: None,
             extra: BTreeMap::new(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         };
         let book = ProjectBook {
             project: project.into(),
@@ -3380,6 +3454,9 @@ mod tests {
             created_at: created_at_sentinel(),
             completed_at: None,
             extra: BTreeMap::new(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         };
         t.order = 1;
         write_project_book(

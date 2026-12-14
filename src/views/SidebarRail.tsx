@@ -12,6 +12,8 @@ export type SidebarRailProps = {
   syncErrorText?: string;
   syncPausedText?: string;
   onSyncClick?: () => void;
+  /** 同期の表示のツールチップ (「今すぐ同期 (⌘R)」)。 */
+  syncHint?: string;
   onExpand?: () => void;
   onAddTask?: () => void;
   onNavigate?: (target: "search" | "inbox" | "today" | "upcoming" | "labels") => void;
@@ -22,7 +24,7 @@ function AccentCirclePlus(p: { size?: number }) {
 }
 
 /** 幅 960 のサイドバー。アイコンだけ (プロジェクト一覧へは先頭の「一覧」アイコンで展開)。 */
-export function SidebarRail({ syncState, lastSyncedAt, syncDetail, syncOffText, syncErrorText, syncPausedText, onSyncClick, onExpand, onAddTask, onNavigate }: SidebarRailProps) {
+export function SidebarRail({ syncState, lastSyncedAt, syncDetail, syncOffText, syncErrorText, syncPausedText, onSyncClick, syncHint, onExpand, onAddTask, onNavigate }: SidebarRailProps) {
   const items: { icon: React.ComponentType<{ size?: number }>; label: string; target: Parameters<NonNullable<SidebarRailProps["onNavigate"]>>[0] }[] = [
     { icon: Search, label: "検索", target: "search" },
     { icon: Inbox, label: "受信トレイ", target: "inbox" },
@@ -52,7 +54,7 @@ export function SidebarRail({ syncState, lastSyncedAt, syncDetail, syncOffText, 
         <Button key={i.target} variant="icon" icon={i.icon} ariaLabel={i.label} onClick={() => onNavigate?.(i.target)} />
       ))}
       <div style={{ flex: 1 }} />
-      <SyncStatus state={syncState} lastSyncedAt={lastSyncedAt} detail={syncDetail} offText={syncOffText} errorText={syncErrorText} pausedText={syncPausedText} onClick={onSyncClick} compact />
+      <SyncStatus state={syncState} lastSyncedAt={lastSyncedAt} detail={syncDetail} offText={syncOffText} errorText={syncErrorText} pausedText={syncPausedText} onClick={onSyncClick} hint={syncHint} compact />
     </nav>
   );
 }
