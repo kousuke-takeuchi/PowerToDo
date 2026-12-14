@@ -110,6 +110,8 @@ pub fn quick_add_into(
         parent_no: place.parent_no,
         rrule: parsed.rrule.clone(),
         reminders: Vec::new(),
+        weight: None,
+        estimate_minutes: None,
     };
     let view = store.add_task(&project, input)?;
     let no = view.tasks.iter().map(|t| t.no).max().unwrap_or(0);

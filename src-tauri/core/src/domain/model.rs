@@ -182,6 +182,16 @@ pub struct Task {
     /// Unknown xlsx columns (header -> cell text), kept for write-back. Not sent to the UI.
     #[serde(skip)]
     pub extra: BTreeMap<String, String>,
+    /// 重さ, 1..=5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u8>,
+    /// 見積もり (分), 1..=1440.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate_minutes: Option<u32>,
+    /// Out-of-range 重さ / 見積もり cells (header -> cell text), written back as they were.
+    /// Not sent to the UI.
+    #[serde(skip)]
+    pub kept_cells: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +257,10 @@ pub struct TaskInput {
     pub rrule: Option<String>,
     #[serde(default)]
     pub reminders: Vec<String>,
+    #[serde(default)]
+    pub weight: Option<u8>,
+    #[serde(default)]
+    pub estimate_minutes: Option<u32>,
 }
 
 /// Where `add_task` puts the new task: right before or after a sibling (same section and parent).
@@ -339,6 +353,18 @@ pub struct TaskPatch {
     pub reminders: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub weight: Option<Option<u8>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub estimate_minutes: Option<Option<u32>>,
 }
 
 #[cfg(test)]
@@ -370,6 +396,9 @@ mod tests {
                 .unwrap(),
             completed_at: None,
             extra: BTreeMap::new(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: BTreeMap::new(),
         }
     }
 
@@ -391,6 +420,9 @@ mod tests {
             "rrule",
             "completedAt",
             "extra",
+            "weight",
+            "estimateMinutes",
+            "keptCells",
         ] {
             assert!(v.get(k).is_none(), "{k} should be omitted");
         }

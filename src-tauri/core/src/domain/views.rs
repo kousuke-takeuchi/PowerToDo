@@ -180,6 +180,9 @@ mod tests {
             created_at: NaiveDateTime::default(),
             completed_at: None,
             extra: Default::default(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         }
     }
 

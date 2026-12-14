@@ -35,8 +35,8 @@ pub struct ProjectBook {
     pub invalid_cells: BTreeMap<u32, Vec<RawCell>>,
 }
 
-/// Header texts of the known columns A..R, in column order.
-pub const HEADERS: [&str; 18] = [
+/// Header texts of the known columns A..T, in column order.
+pub const HEADERS: [&str; 20] = [
     "No.",
     "プロジェクト",
     "カテゴリ",
@@ -55,6 +55,8 @@ pub const HEADERS: [&str; 18] = [
     "並び順",
     "作成日時",
     "完了日時",
+    "重さ",
+    "見積もり(分)",
 ];
 
 const C_NO: usize = 0;
@@ -75,6 +77,8 @@ const C_REMINDERS: usize = 14;
 const C_ORDER: usize = 15;
 const C_CREATED: usize = 16;
 const C_COMPLETED: usize = 17;
+const C_WEIGHT: usize = 18;
+const C_ESTIMATE: usize = 19;
 
 /// `created_at` for rows from a workbook without a 作成日時 column or cell. The store must not
 /// read the clock, so the caller (project store) replaces this value with "now".
@@ -98,7 +102,7 @@ static EMPTY: Data = Data::Empty;
 /// The task sheet with the header-name -> column mapping applied.
 struct Sheet<'a> {
     range: &'a Range<Data>,
-    cols: [Option<u32>; 18],
+    cols: [Option<u32>; HEADERS.len()],
 }
 
 impl Sheet<'_> {
@@ -130,7 +134,7 @@ pub fn read_project_book(path: &Path) -> AppResult<ProjectBook> {
         }
     };
 
-    let mut cols: [Option<u32>; 18] = [None; 18];
+    let mut cols: [Option<u32>; HEADERS.len()] = [None; HEADERS.len()];
     let mut unknown: Vec<(String, u32)> = Vec::new();
     for c in 0..=end_col {
         let Some(cell) = range.get_value((0, c)) else {
@@ -355,6 +359,24 @@ fn parse_row(
         }
     }
 
+    let mut kept_cells = BTreeMap::new();
+    let weight = match cells::integer(cell(C_WEIGHT)) {
+        Ok(Some(n)) if (1..=5).contains(&n) => Some(n as u8),
+        Ok(None) => None,
+        _ => {
+            kept_cells.insert(HEADERS[C_WEIGHT].to_string(), raw_text(C_WEIGHT));
+            None
+        }
+    };
+    let estimate_minutes = match cells::integer(cell(C_ESTIMATE)) {
+        Ok(Some(n)) if (1..=1440).contains(&n) => Some(n as u32),
+        Ok(None) => None,
+        _ => {
+            kept_cells.insert(HEADERS[C_ESTIMATE].to_string(), raw_text(C_ESTIMATE));
+            None
+        }
+    };
+
     Ok(Task {
         no,
         project: string(C_PROJECT)
@@ -378,6 +400,9 @@ fn parse_row(
         order: order.unwrap_or(r),
         created_at: created.unwrap_or_else(created_at_sentinel),
         completed_at: completed,
+        weight,
+        estimate_minutes,
+        kept_cells,
         extra,
     })
 }
@@ -563,6 +588,26 @@ fn build_workbook(book: &ProjectBook, holidays: &[NaiveDate]) -> Result<Workbook
         if let Some(c) = t.completed_at {
             ws.write_datetime_with_format(row, C_COMPLETED as u16, c, &datetime_fmt)?;
         }
+        match t.weight {
+            Some(w) => {
+                ws.write_number(row, C_WEIGHT as u16, w)?;
+            }
+            None => {
+                if let Some(v) = t.kept_cells.get(HEADERS[C_WEIGHT]) {
+                    write_extra(ws, row, C_WEIGHT as u16, v)?;
+                }
+            }
+        }
+        match t.estimate_minutes {
+            Some(m) => {
+                ws.write_number(row, C_ESTIMATE as u16, m)?;
+            }
+            None => {
+                if let Some(v) = t.kept_cells.get(HEADERS[C_ESTIMATE]) {
+                    write_extra(ws, row, C_ESTIMATE as u16, v)?;
+                }
+            }
+        }
         for (j, name) in unknown.iter().enumerate() {
             if let Some(v) = t.extra.get(name).filter(|s| !s.is_empty()) {
                 write_extra(ws, row, (HEADERS.len() + j) as u16, v)?;
@@ -668,6 +713,9 @@ mod tests {
             created_at: dt("2026-10-10T09:00"),
             completed_at: None,
             extra: BTreeMap::new(),
+            weight: None,
+            estimate_minutes: None,
+            kept_cells: Default::default(),
         }
     }
 
@@ -818,6 +866,79 @@ mod tests {
         assert_eq!(again.unknown_columns, vec!["メモ2".to_string()]);
         assert_eq!(again.tasks, book.tasks);
         assert_eq!(again.tasks[2].extra["メモ2"], "x3");
+    }
+
+    #[test]
+    fn weight_and_estimate_round_trip() {
+        let (_dir, p) = tmp();
+        let mut t = base_task(1, "あ");
+        t.weight = Some(3);
+        t.estimate_minutes = Some(90);
+        write_project_book(&p, &book(vec![t]), d(2026, 10, 14), &[]).unwrap();
+        let back = read_project_book(&p).unwrap();
+        assert_eq!(back.tasks[0].weight, Some(3));
+        assert_eq!(back.tasks[0].estimate_minutes, Some(90));
+    }
+
+    #[test]
+    fn headers_keep_old_positions_and_add_s_and_t() {
+        assert_eq!(HEADERS[17], "完了日時");
+        assert_eq!(HEADERS[18], "重さ");
+        assert_eq!(HEADERS[19], "見積もり(分)");
+    }
+
+    #[test]
+    fn out_of_range_cells_read_as_unset_and_are_written_back() {
+        // S = 6, T = "半日": the row stays readable, the fields are None, the cells come back.
+        let (_dir, p) = tmp();
+        let mut wb = Workbook::new();
+        let ws = wb.add_worksheet();
+        ws.set_name(TASK_SHEET).unwrap();
+        write_headers(ws, &HEADERS);
+        ws.write_number(1, C_NO as u16, 1.0).unwrap();
+        ws.write_string(1, C_TITLE as u16, "あ").unwrap();
+        ws.write_number(1, C_WEIGHT as u16, 6.0).unwrap();
+        ws.write_string(1, C_ESTIMATE as u16, "半日").unwrap();
+        wb.save(&p).unwrap();
+
+        let book = read_project_book(&p).unwrap();
+        assert!(book.invalid_rows.is_empty());
+        let t = &book.tasks[0];
+        assert_eq!((t.weight, t.estimate_minutes), (None, None));
+        let out = p.with_file_name("out.xlsx");
+        write_project_book(&out, &book, d(2026, 10, 14), &[]).unwrap();
+        let again = read_project_book(&out).unwrap();
+        assert_eq!(again.tasks[0].kept_cells[HEADERS[C_WEIGHT]], "6");
+        assert_eq!(again.tasks[0].kept_cells[HEADERS[C_ESTIMATE]], "半日");
+        let mut rd: Xlsx<_> = open_workbook(&out).unwrap();
+        let range = rd.worksheet_range(TASK_SHEET).unwrap();
+        assert_eq!(
+            cells::text(range.get_value((1, C_WEIGHT as u32)).unwrap()),
+            "6"
+        );
+        assert_eq!(
+            cells::text(range.get_value((1, C_ESTIMATE as u32)).unwrap()),
+            "半日"
+        );
+    }
+
+    #[test]
+    fn old_layout_columns_are_read_back() {
+        // An old version wrote S and T as unknown columns after its 18 headers, in the same places.
+        let (_dir, p) = tmp();
+        let mut wb = Workbook::new();
+        let ws = wb.add_worksheet();
+        ws.set_name(TASK_SHEET).unwrap();
+        write_headers(ws, &HEADERS);
+        ws.write_number(1, C_NO as u16, 1.0).unwrap();
+        ws.write_string(1, C_TITLE as u16, "あ").unwrap();
+        ws.write_number(1, 18, 2.0).unwrap();
+        ws.write_number(1, 19, 30.0).unwrap();
+        wb.save(&p).unwrap();
+        let book = read_project_book(&p).unwrap();
+        assert_eq!(book.tasks[0].weight, Some(2));
+        assert_eq!(book.tasks[0].estimate_minutes, Some(30));
+        assert!(book.unknown_columns.is_empty());
     }
 
     #[test]

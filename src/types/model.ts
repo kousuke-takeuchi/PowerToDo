@@ -3,7 +3,7 @@ import type { SyncState } from "../components/SyncStatus";
 export type { SyncState };
 
 export type Priority = 1 | 2 | 3 | 4;
-export interface Task { no: number; project: string; category: string | null; title: string; assignee: string; priority: Priority; progress: number; start?: string; due?: string; dueTime?: string; days?: number; note?: string; parentNo?: number; labels: string[]; rrule?: string; /** 表示用 (要約、読めなければ RRULE 文字列)。保存されない。 */ rruleLabel?: string; reminders: string[]; order: number; createdAt: string; completedAt?: string; }
+export interface Task { no: number; project: string; category: string | null; title: string; assignee: string; priority: Priority; progress: number; start?: string; due?: string; dueTime?: string; days?: number; note?: string; parentNo?: number; labels: string[]; rrule?: string; /** 表示用 (要約、読めなければ RRULE 文字列)。保存されない。 */ rruleLabel?: string; reminders: string[]; order: number; createdAt: string; completedAt?: string; /** 重さ 1〜5。 */ weight?: number; /** 見積もり (分) 1〜1440。 */ estimateMinutes?: number; }
 export interface Project { name: string; color: string; order: number; favorite: boolean; inbox: boolean; archived?: boolean; }
 export interface Label { name: string; color: string; order: number; }
 export interface Section { project: string; name: string; order: number; collapsed?: boolean; }
@@ -31,7 +31,7 @@ export interface ProjectSummary { name: string; color: string; order: number; fa
 export interface InvalidRow { row: number; no?: number; column: string; value: string; message: string; }
 export interface ProjectView { project: Project; sections: Section[]; tasks: Task[]; invalidRows: InvalidRow[]; /** 操作についての通知 (例: 繰り返しが読めず通常の完了になった)。 */ warnings?: string[]; }
 
-export interface TaskInput { title: string; section?: string | null; priority?: Priority | null; due?: string | null; dueTime?: string | null; note?: string | null; labels?: string[]; parentNo?: number | null; rrule?: string | null; reminders?: string[]; }
+export interface TaskInput { title: string; section?: string | null; priority?: Priority | null; due?: string | null; dueTime?: string | null; note?: string | null; labels?: string[]; parentNo?: number | null; rrule?: string | null; reminders?: string[]; weight?: number | null; estimateMinutes?: number | null; }
 /** Where add_task puts the new task: right before / after a sibling (spec ② §5). */
 export type Position = { before: number } | { after: number };
 
@@ -53,6 +53,8 @@ export interface TaskPatch {
   rrule?: string | null;
   reminders?: string[];
   order?: number;
+  weight?: number | null;
+  estimateMinutes?: number | null;
 }
 
 export type TokenKind = "date" | "time" | "priority" | "project" | "label" | "recurrence";
