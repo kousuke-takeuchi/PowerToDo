@@ -3,6 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ExternalLink, Ellipsis, FolderOpen, Paperclip, X } from "lucide-react";
 import { useEscLayer } from "../app/layers";
+import { isReloadKey } from "../app/keys";
 import { AttachmentEnvContext } from "../app/attachments/env";
 import { Picture } from "./AttachmentPicture";
 import { MobileAttachmentViewer } from "./mobile/MobileAttachmentViewer";
@@ -186,6 +187,8 @@ export function AttachmentViewer({ files, index, onIndex, onClose }: { files: At
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") return;
+      // Reload keys must reach shortcuts.ts, which cancels the reload (and runs the manual sync for ⌘R).
+      if (isReloadKey(e)) return;
       e.stopPropagation();
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       e.preventDefault();
