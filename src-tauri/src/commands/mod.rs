@@ -1480,8 +1480,10 @@ pub async fn reload_project(
         Ok((view, s.dirty_projects().contains(&name)))
     })?;
     if dirty {
-        state.saver.schedule(app, name);
+        state.saver.schedule(app.clone(), name);
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(&app);
     Ok(view)
 }
 
@@ -2030,8 +2032,10 @@ pub async fn quick_add(
         .saver
         .schedule(app.clone(), outcome.view.project.name.clone());
     if common_dirty {
-        state.saver.schedule_common(app);
+        state.saver.schedule_common(app.clone());
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(&app);
     Ok(outcome)
 }
 

@@ -53,14 +53,13 @@ pub use ios::{reset, update};
 mod ios {
     use std::sync::Mutex;
 
-    use chrono::{NaiveDate, NaiveDateTime};
+    use chrono::{Local, NaiveDate};
     use tauri::{AppHandle, Manager};
     use tauri_plugin_notification::{NotificationExt, PermissionState};
     use tauri_plugin_powertodo_ios::PowerToDoIosExt;
 
     use super::{DAYS, notifications};
     use crate::commands::AppState;
-    use crate::domain::Task;
     use crate::domain::views::badge_plan;
 
     /// What the OS was last told (`Some(vec![])` for "off"), so an unchanged plan costs nothing.
@@ -72,10 +71,10 @@ mod ios {
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// Brings the icon number and the scheduled midnights in line with `tasks` and this device's
+    /// Brings the icon number and the scheduled midnights in line with the tasks and this device's
     /// setting; with the setting off, clears both. While on and the notification permission has
     /// not been asked yet, asks. Does nothing when the plan is what the OS already has.
-    pub fn update(app: &AppHandle, tasks: &[Task], now: NaiveDateTime) {
+    pub fn update(app: &AppHandle) {
         let state = app.state::<AppState>();
         // Asked outside `LAST` (the prompt waits for the user).
         if state.icon_badge() {
@@ -89,8 +88,12 @@ mod ios {
         }
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
         // Read under `LAST`: a `set_icon_badge(false)` in between cannot be undone by this call.
+        // The tasks are read under `LAST` too, so an older read cannot overwrite a newer plan.
+        let Some((tasks, _, _)) = state.reminder_inputs() else {
+            return;
+        };
         let plan = if state.icon_badge() {
-            badge_plan(tasks, now.date(), DAYS)
+            badge_plan(&tasks, Local::now().date_naive(), DAYS)
         } else {
             Vec::new()
         };

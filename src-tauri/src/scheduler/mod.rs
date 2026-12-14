@@ -571,7 +571,7 @@ fn tick(app: &AppHandle, look: Look) -> bool {
         if look == Look::Resumed {
             badge::reset();
         }
-        badge::update(app, &tasks, now);
+        badge::update(app);
         reschedule(app);
     }
     true
@@ -611,8 +611,8 @@ fn notify_summary(app: &AppHandle, count: usize) {
     }
 }
 
-/// iOS: keeps the OS's scheduled notifications equal to the nearest [`IOS_SCHEDULE_LIMIT`] (less the badge's requests while it is on)
-/// upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
+/// iOS: keeps the OS's scheduled notifications equal to the nearest [`IOS_SCHEDULE_LIMIT`]
+/// (less the badge's requests while it is on) upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
 /// previous ids are cancelled and the new ones registered. Permission is asked for the first
 /// time something is to be scheduled; when denied nothing is registered.
 #[cfg(target_os = "ios")]
@@ -640,10 +640,7 @@ pub fn refresh_badge(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         QUEUED.store(false, Ordering::Release);
-        let state = app.state::<AppState>();
-        if let Some((tasks, _, _)) = state.reminder_inputs() {
-            badge::update(&app, &tasks, now());
-        }
+        badge::update(&app);
     });
 }
 
