@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Timer } from "lucide-react";
 import { ESTIMATE_CHOICES, formatEstimate, parseEstimate } from "../../app/estimate";
+import { isImeKey } from "../../app/keys";
 import { TextField } from "../../components/TextField";
 import { SheetCard, SheetRow } from "./BottomSheet";
 
@@ -36,7 +37,7 @@ export function EstimateSheet({ value, onChange, onClose }: EstimateSheetProps) 
             setBad(false);
           }}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            if (e.key !== "Enter" || isImeKey(e)) return;
             e.preventDefault();
             const m = parseEstimate(text);
             if (m === null) setBad(true);

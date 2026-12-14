@@ -134,7 +134,7 @@ function EstimateBody({ value, onPick }: { value?: number; onPick: (v: number | 
           setBad(false);
         }}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          if (e.key !== "Enter" || isImeKey(e)) return;
           e.preventDefault();
           const m = parseEstimate(text);
           if (m === null) setBad(true);
