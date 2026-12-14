@@ -43,7 +43,8 @@
       .best { font-size: 14px; margin-top: 4px; }
       .bars { display: flex; flex-direction: column; gap: 6px; }
       .bars .row { display: flex; align-items: center; gap: 8px; font-size: 13px; height: 16px; }
-      .bars .lab { width: 44px; border-left: 1px solid #DDDDDD; padding-left: 8px; }
+      .bars { --lab: 44px; }
+      .bars .lab { width: var(--lab); border-left: 1px solid #DDDDDD; padding-left: 8px; }
       .bars .fill { height: 10px; border-radius: 5px; background: #DC4C3E; }
       .bars .fill.met { background: #058527; }
 
