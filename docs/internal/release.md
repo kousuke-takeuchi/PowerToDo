@@ -18,6 +18,7 @@ GitHub で release を公開すると、Actions の Release (`.github/workflows/
    - `TAURI_SIGNING_PRIVATE_KEY`: 鍵ファイルの中身
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: 1 のパスワード
    - `POWERTODO_GOOGLE_OAUTH_JSON_CONTENT`: `src-tauri/google-oauth.json` の中身 (下の「Google Drive の OAuth クライアント」)
+   - `GOOGLE_OAUTH_IOS_PLIST`: `src-tauri/google-oauth-ios.plist` の中身 ([iOS のビルド](ios-build.md#google-ログイン))。デスクトップ版が、iPhone が共通ブックに置いた Google カレンダーのログインを使うために要る。無ければ、そのログインは無視される
 3. 公開鍵 (`~/.tauri/powertodo.key.pub` の中身) を `src-tauri/tauri.conf.json` の `plugins.updater.pubkey` に入れる。公開してよい値である。
 4. 秘密鍵とパスワードを、パスワード管理ツールなどに控える。**秘密鍵をなくすと、入っているアプリに更新を届けられなくなる** (別の鍵で署名した版は、アプリの検証に通らない)。そのときは、新しい鍵で作った版を手で入れ直してもらう。
 
@@ -33,7 +34,7 @@ GitHub で release を公開すると、Actions の Release (`.github/workflows/
 ## 決まりごと
 
 - `tauri.conf.json` の `version` は開発用の値 (`0.1.0`) のままにする。配布版の版は、CI がタグの数字で書き換える。アプリが表示する版も、配布版ではタグの値になる。
-- secret が無くても CI は止まらず、警告を出して作る。`TAURI_SIGNING_PRIVATE_KEY` が無ければ更新ファイル無し、`POWERTODO_GOOGLE_OAUTH_JSON_CONTENT` が無ければ Drive 無しのビルドになる。公開の前に、Actions のログに警告が無いことを見る。
+- secret が無くても CI は止まらず、警告を出して作る。`TAURI_SIGNING_PRIVATE_KEY` が無ければ更新ファイル無し、`POWERTODO_GOOGLE_OAUTH_JSON_CONTENT` が無ければ Drive 無し、`GOOGLE_OAUTH_IOS_PLIST` が無ければ iPhone 共有のカレンダーログインを使えないビルドになる。公開の前に、Actions のログに警告が無いことを見る。
 - release のワークフローは `-v` / `-vv` を付けず、`target/` をキャッシュにもアーティファクトにも上げない。OAuth のクライアントの値が残るためである。この決まりを変えない。
 
 ## MCP サーバー (raspi 用)
