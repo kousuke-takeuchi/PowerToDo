@@ -11,6 +11,8 @@ PowerToDo が読み書きするファイルの形である。共有するもの 
   <プロジェクト名>.xlsx         プロジェクト 1 つにつき 1 ファイル
   _comments/<プロジェクト名>.<No>.jsonl   タスクごとのコメントと添付の記録
   _docs/<プロジェクト名>.<id>.md           プロジェクトのドキュメント (1 枚につき 1 ファイル)
+  _activity/<端末ID>.jsonl                完了の記録 (端末ごとに 1 ファイル)
+  _activity/import.jsonl                 最初の 1 回だけ、xlsx の完了日時から作る記録
   _attachments/<sha256>.<拡張子>          添付のファイル
   archive/                     削除、競合で負けた側、終了時に退避したファイル
   <名前> (競合 yyyy-mm-dd hhmm).xlsx      同期の競合コピー (同期しない)
@@ -108,6 +110,34 @@ PowerToDo が読み書きするファイルの形である。共有するもの 
 - v0.5.0 より前の版は、合わせるときに `note-attach` と `note-detach` の行を捨てる。
 - プロジェクトの名前を変える、タスクを移す、消すと、記録のファイルも名前を変えるか `archive/` へ移す。
 
+## 完了の記録 (`_activity/`)
+
+完了の数え方 (ポイント、連続日数、ペナルティ) の元になる記録である。xlsx は変えない。端末ごとに 1 つの JSON Lines のファイル `<端末ID>.jsonl` に、その端末が書き足すだけで、前の行は書き換えない。端末 ID は `settings.json` の `deviceId` (16 桁の 16 進) である。
+
+```json
+{"id":"1792929845000-3f2a…","op":"done","at":"2026-12-10T09:30:00","device":"3f2a9c1d07be5b44","project":"仕事","no":3,"title":"資料","weight":3,"estimate":60,"due":"2026-12-10","onTime":true,"recurring":false}
+{"id":"1792930200000-9c1d…","op":"undo","at":"2026-12-10T09:31:00","device":"3f2a9c1d07be5b44","project":"仕事","no":3,"of":"1792929845000-3f2a…"}
+{"id":"penalty-2026-12-10","op":"penalty","at":"2026-12-10T09:00:00","device":"3f2a9c1d07be5b44"}
+{"id":"1792930500000-a4e0…","op":"vacation","at":"2026-12-10T10:00:00","device":"3f2a9c1d07be5b44","on":true}
+```
+
+| キー | 中身 |
+|---|---|
+| `id` | 行の ID。同じ `id` の行は 1 行として読む |
+| `op` | `done` (完了)、`undo` (完了の取り消し)、`penalty` (期限切れのペナルティ)、`vacation` (休暇モードの入と切) |
+| `at` | 記録した時刻 (`yyyy-mm-ddThh:mm:ss`、タイムゾーンなし) |
+| `device` | 書いた端末の ID |
+| `project`, `no`, `title` | `done` と `undo` のタスク。`title` は完了したときの名前 |
+| `weight`, `estimate`, `due` | 完了したときの重さ、見積もり (分)、期限。無いときは書かない |
+| `onTime` | 期限以前に完了したか (`done`) |
+| `recurring` | 繰り返しの完了か (`done`) |
+| `of` | `undo` が取り消す `done` 行の `id` |
+| `on` | `vacation` の入 (`true`) か切 (`false`) |
+
+- `import.jsonl` は、`_activity/` に `.jsonl` が 1 つも無いとき、1 回だけ作る。進捗 100 で完了日時があるタスクごとに 1 行の `done` で、`id` は `import-<プロジェクト>-<No>-<完了日時>` である (端末に依存しないので、2 台が別々に作っても同じ行になる)。
+- 読むときは、すべての `*.jsonl` の行を `id` で合わせ (同じ `id` は先に読んだ方)、`at`、`id` の順に並べる。読めない行と知らない `op` の行は飛ばす。
+- フォルダが無いときは、記録が空として読む。古い版は `_activity/` を知らず、触らない。
+
 ## ドキュメント (`_docs/`)
 
 ドキュメント 1 枚につき 1 つの Markdown ファイルである。名前は `<プロジェクト名>.<id>.md`。`id` は、作った時刻のミリ秒 (13 桁) と、16 進 16 桁の乱数を `-` でつないだもの (コメントの記録の `id` と同じ形) で、題名を変えても名前は変わらない。フォルダは 1 段で、サブフォルダは使わない。
@@ -153,7 +183,7 @@ macOS は `~/Library/Application Support/app.powertodo/` である。同期し�
 
 | ファイル | 中身 |
 |---|---|
-| `settings.json` | `dataDir` (データフォルダ)、`sync` (同期先、NAS の URL とユーザー、Google のメールアドレス)、`updates`、`autostart`、`startView`。既定の値は書かない |
+| `settings.json` | `dataDir` (データフォルダ)、`sync` (同期先、NAS の URL とユーザー、Google のメールアドレス)、`updates`、`autostart`、`startView`、`deviceId` (完了の記録での端末の名前。最初に 1 回作る)。既定の値は書かない |
 | `sync.json` | 同期の記録 (同期先、前回の同期の時刻、ファイルごとの版とハッシュ) |
 | `sync-base/` | 前回の同期のときのファイルの中身 (タスクごとに合わせるための土台) |
 | `calendar.json` | Google カレンダー用にログインしているアカウントのメールアドレスと、取り込んだ予定の控え。控えはカレンダーと取り込んだ範囲 (日付の始めと終わり) ごとに分け、カレンダーごとに新しい 6 つまで残す。トークンは入れない |

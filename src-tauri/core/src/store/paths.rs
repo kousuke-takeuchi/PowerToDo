@@ -54,6 +54,11 @@ impl Paths {
         self.data_dir.join(crate::store::docs::DIR)
     }
 
+    /// `_activity/`: the completion log, one JSON Lines file per device.
+    pub fn activity_dir(&self) -> PathBuf {
+        self.data_dir.join(crate::store::activity::ACTIVITY_DIR)
+    }
+
     /// `_attachments/`: the blobs of every comment and description (spec attachments §2).
     pub fn attachments_dir(&self) -> PathBuf {
         self.data_dir.join(crate::store::attachments::DIR)
@@ -135,6 +140,9 @@ pub struct AppSettings {
     /// user turned it off; left out of the file while on.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub icon_badge: bool,
+    /// This device's name in the completion log (`_activity/<id>.jsonl`). Made once, per device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -146,6 +154,7 @@ impl Default for AppSettings {
             autostart: None,
             start_view: StartView::default(),
             icon_badge: true,
+            device_id: None,
         }
     }
 }
@@ -245,6 +254,15 @@ impl SyncSettings {
 
 impl AppSettings {
     pub const FILE: &'static str = "settings.json";
+
+    /// Gives this device an id for the completion log if it has none. True when it made one.
+    pub fn ensure_device_id(&mut self) -> bool {
+        if self.device_id.is_some() {
+            return false;
+        }
+        self.device_id = Some(format!("{:016x}", rand::random::<u64>()));
+        true
+    }
 
     /// Defaults when the file does not exist yet; `Corrupt` when it exists but is not valid.
     pub fn load(app_data_dir: &Path) -> AppResult<Self> {
@@ -372,6 +390,16 @@ mod tests {
         let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         assert!(text.contains("\"iconBadge\": false"), "{text}");
         assert!(!AppSettings::load(dir.path()).unwrap().icon_badge);
+    }
+
+    #[test]
+    fn device_id_is_made_once_and_kept() {
+        let mut s = AppSettings::default();
+        assert!(s.ensure_device_id());
+        let id = s.device_id.clone().unwrap();
+        assert_eq!(id.len(), 16);
+        assert!(!s.ensure_device_id());
+        assert_eq!(s.device_id.as_deref(), Some(id.as_str()));
     }
 
     #[test]
