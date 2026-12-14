@@ -27,6 +27,7 @@ pub enum Op {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: String,
     pub op: Op,
@@ -168,9 +169,13 @@ pub fn read_all(paths: &Paths) -> AppResult<Vec<Entry>> {
         if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
             continue;
         }
-        let text = std::fs::read_to_string(&path)?;
-        for line in text.lines() {
-            if let Ok(e) = serde_json::from_str::<Entry>(line) {
+        // Bytes, not text: a line cut in the middle of a multibyte character (a crash while
+        // writing) must not hide the lines before it. A file that cannot be read is skipped.
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        for line in bytes.split(|b| *b == b'\n') {
+            if let Ok(e) = serde_json::from_slice::<Entry>(line) {
                 by_id.entry(e.id.clone()).or_insert(e);
             }
         }
@@ -314,6 +319,39 @@ mod tests {
         let all = read_all(&paths).unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].id, "import-仕事-3-2026-12-01T10:00:00");
+    }
+
+    #[test]
+    fn a_done_entry_serializes_in_camel_case_without_nulls() {
+        let mut t = task(3, "資料");
+        t.due = NaiveDate::from_ymd_opt(2026, 12, 10);
+        let e = done_entry(
+            "a".into(),
+            dt("2026-12-10T09:30"),
+            "dev-a",
+            "仕事",
+            &t,
+            false,
+        );
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains("\"onTime\":true"), "{json}");
+        assert!(!json.contains("on_time"), "{json}");
+        assert!(!json.contains("null"), "{json}");
+        assert!(json.contains("\"op\":\"done\""), "{json}");
+    }
+
+    #[test]
+    fn a_truncated_multibyte_last_line_keeps_the_earlier_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let e = Entry::penalty(dt("2026-12-10T09:00"), "dev-a");
+        append(&paths, "dev-a", &[e.clone()]).unwrap();
+        let file = paths.activity_dir().join("dev-a.jsonl");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes.extend_from_slice(b"{\"id\":\"z\",\"title\":\"");
+        bytes.extend_from_slice(&"資".as_bytes()[..2]);
+        std::fs::write(&file, bytes).unwrap();
+        assert_eq!(read_all(&paths).unwrap(), vec![e]);
     }
 
     #[test]
