@@ -47,7 +47,7 @@ cp src-tauri/gen/apple/Signing.example.xcconfig src-tauri/gen/apple/Signing.xcco
 
 1. Google Cloud の同じプロジェクトで、OAuth クライアントを作る。種類は「iOS」、Bundle ID は `app.powertodo`。
 2. ダウンロードした plist を `src-tauri/google-oauth-ios.plist` に置く (git 管理外。雛形は `src-tauri/google-oauth-ios.example.plist`)。別の場所に置くときは、環境変数 `POWERTODO_GOOGLE_IOS_OAUTH_PLIST` にパスを入れる。
-3. iOS のビルドは、この plist のクライアント ID だけを埋め込む (シークレットは無い)。デスクトップ用の `google-oauth.json` は読まない。plist が無いビルドでは「このビルドでは Google Drive を使えません」と出る。
+3. この plist のクライアント ID は、iOS 以外のビルドにも埋め込む (シークレットは無い。iPhone が共通ファイルに入れた Google カレンダーのログインを、デスクトップが更新するのに使う)。デスクトップ用の `google-oauth.json` (シークレット付き) は、iOS のビルドでは読まない。plist が無いビルドでは「このビルドでは Google Drive を使えません」と出る。
 
 ログインの画面は、アプリの中のシート (`ASWebAuthenticationSession`) で開く。Info.plist に URL スキームの登録は要らない。
 

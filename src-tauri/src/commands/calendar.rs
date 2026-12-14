@@ -1,6 +1,9 @@
 //! Google Calendar import (spec 2026-11-27): accounts, which calendar a project shows, and the events.
 //! Read-only. The accounts and the last fetch are per device (`calendar.json`); the refresh token of each account is in
 //! the OS keychain (service `app.powertodo.gcal`, account = the e-mail address), never in a file.
+//! A login is also shared through the common workbook (a `Googleカレンダー:<e-mail>` row of the 設定 sheet), so a
+//! second device needs no login of its own: see `find_token`. Tokens issued by the iOS client are usable everywhere,
+//! tokens issued by the desktop client only on desktops (`usable_on`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -11,17 +14,21 @@ use tauri::{AppHandle, Manager, State};
 
 #[cfg(not(target_os = "ios"))]
 use super::sync::guarded_opener;
-use super::sync::{blocking, oauth_error, production_oauth, revoke_unused};
+use super::sync::{Secrets, blocking, oauth_error, production_oauth, revoke_unused};
 use super::{AppState, mutate, with_store};
 use crate::calendar::file::{CalendarFile, is_fresh};
 use crate::calendar::http::{CalError, CalendarApi};
 use crate::calendar::{CalEvent, CalendarInfo};
 use crate::error::{AppError, AppResult};
 use crate::store::calendar_link::CalendarLink;
-use crate::sync::oauth::{CALENDAR_SCOPE, OAuthError, TokenSource};
+use crate::store::common_book::SharedCalendarLogin;
+use crate::sync::oauth::{CALENDAR_SCOPE, GoogleOAuth, ISSUING_CLIENT, OAuthError, TokenSource};
 
 /// Service name of the calendar accounts' refresh tokens.
 pub const CALENDAR_SERVICE: &str = "app.powertodo.gcal";
+/// Service of the marker that says which OAuth client (`ios` or `desktop`) issued the token of an account. Without a
+/// marker the token is this device's own (`ISSUING_CLIENT`).
+const CLIENT_SERVICE: &str = "app.powertodo.gcal.client";
 
 const NOT_GRANTED: &str = "カレンダーの読み取りが許可されませんでした。もう一度ログインし、カレンダーの閲覧にチェックを入れてください";
 const NO_ADDRESS: &str =
@@ -70,17 +77,132 @@ fn lock_file() -> MutexGuard<'static, ()> {
     lock(&FILE_LOCK)
 }
 
+/// Whether a shared login issued by `client` can be refreshed on a device that is (`is_ios`) or is not an iPhone: the
+/// desktop client has a secret that is not in the iOS app.
+fn usable_on(client: &str, is_ios: bool) -> bool {
+    match client {
+        "ios" => true,
+        "desktop" => !is_ios,
+        _ => false,
+    }
+}
+
+fn usable_on_this_device(client: &str) -> bool {
+    usable_on(client, cfg!(target_os = "ios"))
+}
+
+/// The login a successful sign-in on this device shares.
+fn new_shared_login(token: &str, scope: &str) -> SharedCalendarLogin {
+    SharedCalendarLogin {
+        client: ISSUING_CLIENT.to_string(),
+        token: token.to_string(),
+        scope: scope.to_string(),
+        saved_at: Utc::now().to_rfc3339(),
+    }
+}
+
+/// Keeps a login in the keychain (token, and which client issued it). May block: call from `blocking`.
+fn store_login_secret(secrets: &Secrets, email: &str, login: &SharedCalendarLogin) {
+    secrets.set(CALENDAR_SERVICE, email, &login.token);
+    secrets.set(CLIENT_SERVICE, email, &login.client);
+}
+
+/// The refresh token of `account` and the client that issued it: the keychain's own, else the shared row when this
+/// device can use it (copied into the keychain, so the next start does not need the row). May block.
+fn find_token(
+    secrets: &Secrets,
+    account: &str,
+    shared: Option<SharedCalendarLogin>,
+    is_ios: bool,
+) -> Option<(String, String)> {
+    if let Some(token) = secrets.get(CALENDAR_SERVICE, account) {
+        let client = secrets
+            .get(CLIENT_SERVICE, account)
+            .unwrap_or_else(|| ISSUING_CLIENT.to_string());
+        return Some((token, client));
+    }
+    let row = shared.filter(|r| usable_on(&r.client, is_ios))?;
+    store_login_secret(secrets, account, &row);
+    Some((row.token, row.client))
+}
+
+/// Takes the login of `account` out of the keychain and returns what Google is to be told to forget (token, client):
+/// the keychain's, else the shared row's when this device can use it. May block.
+fn forget_login(
+    secrets: &Secrets,
+    account: &str,
+    shared: Option<SharedCalendarLogin>,
+) -> Option<(String, String)> {
+    let own = secrets.get_fresh(CALENDAR_SERVICE, account).map(|t| {
+        let client = secrets
+            .get_fresh(CLIENT_SERVICE, account)
+            .unwrap_or_else(|| ISSUING_CLIENT.to_string());
+        (t, client)
+    });
+    let _ = secrets.delete(CALENDAR_SERVICE, account);
+    let _ = secrets.delete(CLIENT_SERVICE, account);
+    own.or_else(|| {
+        shared
+            .filter(|r| usable_on_this_device(&r.client))
+            .map(|r| (r.token, r.client))
+    })
+}
+
+/// The accounts of this device's file, then the shared logins this device can use (each once).
+fn accounts_with_shared(
+    mut own: Vec<String>,
+    shared: &[(String, SharedCalendarLogin)],
+    is_ios: bool,
+) -> Vec<String> {
+    for (email, login) in shared {
+        if usable_on(&login.client, is_ios) && !own.contains(email) {
+            own.push(email.clone());
+        }
+    }
+    own
+}
+
+fn shared_logins(state: &AppState) -> Vec<(String, SharedCalendarLogin)> {
+    with_store(state, |s| Ok(s.shared_calendar_logins())).unwrap_or_default()
+}
+
+fn all_accounts(state: &AppState) -> Vec<String> {
+    accounts_with_shared(
+        CalendarFile::load(state.app_data_dir()).accounts,
+        &shared_logins(state),
+        cfg!(target_os = "ios"),
+    )
+}
+
 /// The token source of a logged-in account, or `None` when this device has no token for it.
 async fn token_source(app: &AppHandle, account: &str) -> AppResult<Option<Arc<TokenSource>>> {
     if let Some(s) = source_for(account) {
         return Ok(Some(s));
     }
-    let secrets = app.state::<AppState>().sync_rt.secrets();
+    let state = app.state::<AppState>();
+    let secrets = state.sync_rt.secrets();
+    let shared = shared_logins(state.inner())
+        .into_iter()
+        .find(|(e, _)| e == account)
+        .map(|(_, l)| l);
     let a = account.to_string();
-    let Some(token) = blocking(move || secrets.get(CALENDAR_SERVICE, &a)).await? else {
+    let found = blocking(move || find_token(&secrets, &a, shared, cfg!(target_os = "ios"))).await?;
+    let Some((token, client)) = found else {
         return Ok(None);
     };
-    let oauth = production_oauth()?.with_scope(CALENDAR_SCOPE);
+    let oauth = if client == ISSUING_CLIENT {
+        production_oauth()?
+    } else {
+        // Another kind of client: this build may not have it (no plist): then the account is not usable here.
+        match GoogleOAuth::for_client(&client) {
+            Some(Ok(o)) => o,
+            Some(Err(e)) => return Err(oauth_error(e)),
+            None => return Ok(None),
+        }
+    }
+    .with_scope(CALENDAR_SCOPE);
+    // A token Google rejects (`invalid_grant`) stays in this source with that answer, so it is asked once per run; the
+    // shared row is left alone, because the device that issued it may log in again and replace it.
     let source = Arc::new(TokenSource::new(oauth, token));
     put_source(account, Arc::clone(&source));
     Ok(Some(source))
@@ -113,7 +235,7 @@ fn midnight(day: NaiveDate) -> String {
 
 #[tauri::command]
 pub async fn calendar_accounts(state: State<'_, AppState>) -> AppResult<Vec<String>> {
-    Ok(CalendarFile::load(state.app_data_dir()).accounts)
+    Ok(all_accounts(state.inner()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -202,8 +324,12 @@ pub async fn calendar_login(app: AppHandle) -> AppResult<CalendarLoginDto> {
         });
     };
     let secrets = state.sync_rt.secrets();
-    let (a, t) = (email.clone(), tokens.refresh_token.clone());
-    blocking(move || secrets.set(CALENDAR_SERVICE, &a, &t)).await?;
+    let login = new_shared_login(
+        &tokens.refresh_token,
+        tokens.scope.as_deref().unwrap_or_default(),
+    );
+    let (a, l) = (email.clone(), login.clone());
+    blocking(move || store_login_secret(&secrets, &a, &l)).await?;
     put_source(
         &email,
         Arc::new(TokenSource::new(
@@ -213,6 +339,12 @@ pub async fn calendar_login(app: AppHandle) -> AppResult<CalendarLoginDto> {
     );
     let e = email.clone();
     update_file(state.app_data_dir(), move |f| f.add_account(&e))?;
+    // Share the login with the other devices through the common workbook. Without an open data folder there is
+    // nowhere to share it; the login still works on this device.
+    let _ = mutate(&app, state.inner(), &[], true, |s| {
+        s.set_shared_calendar_login(&email, &login);
+        Ok(())
+    });
     Ok(CalendarLoginDto {
         outcome: "done",
         email: Some(email),
@@ -232,23 +364,26 @@ pub struct CalendarLogoutDto {
 pub async fn calendar_logout(email: String, app: AppHandle) -> AppResult<CalendarLogoutDto> {
     let state = app.state::<AppState>();
     let secrets = state.sync_rt.secrets();
-    let (s, a) = (Arc::clone(&secrets), email.clone());
-    let token = blocking(move || s.get_fresh(CALENDAR_SERVICE, &a)).await?;
+    let shared = shared_logins(state.inner())
+        .into_iter()
+        .find(|(e, _)| *e == email)
+        .map(|(_, l)| l);
+    let a = email.clone();
+    let gone = blocking(move || forget_login(&secrets, &a, shared)).await?;
     let mut revoked = true;
-    if let Some(token) = &token {
-        revoked = match production_oauth() {
-            Ok(oauth) => oauth.revoke(token).await.is_ok(),
-            Err(_) => false,
+    if let Some((token, client)) = &gone {
+        revoked = match GoogleOAuth::for_client(client) {
+            Some(Ok(oauth)) => oauth.revoke(token).await.is_ok(),
+            _ => false,
         };
     }
-    let a = email.clone();
-    blocking(move || {
-        let _ = secrets.delete(CALENDAR_SERVICE, &a);
-    })
-    .await?;
     drop_source(&email);
     let e = email.clone();
     update_file(state.app_data_dir(), move |f| f.remove_account(&e))?;
+    let _ = mutate(&app, state.inner(), &[], true, |s| {
+        s.remove_shared_calendar_login(&email);
+        Ok(())
+    });
     Ok(CalendarLogoutDto { revoked })
 }
 
@@ -332,6 +467,7 @@ pub async fn calendar_events(
     let links = with_store(state.inner(), |s| Ok(s.calendar_links()))?;
     let dir = state.app_data_dir().to_path_buf();
     let mut file = CalendarFile::load(&dir);
+    let accounts = all_accounts(state.inner());
     let now = Utc::now().timestamp();
     let api = CalendarApi::production().map_err(api_error)?;
     // One fetch per (account, calendar), however many projects share it.
@@ -339,7 +475,7 @@ pub async fn calendar_events(
     let mut fetched: Vec<(String, String)> = Vec::new();
     for link in links.values().flatten() {
         let key = (link.account.clone(), link.calendar_id.clone());
-        if errors.contains_key(&key) || !file.accounts.contains(&link.account) {
+        if errors.contains_key(&key) || !accounts.contains(&link.account) {
             continue;
         }
         if !force && is_fresh(file.get(&link.account, &link.calendar_id, from, to), now) {
@@ -386,7 +522,7 @@ pub async fn calendar_events(
         let mut needs_login = false;
         let mut failures: Vec<String> = Vec::new();
         for link in &project_links {
-            if !file.accounts.contains(&link.account) {
+            if !accounts.contains(&link.account) {
                 needs_login = true;
             }
             if let Some(e) = file.get(&link.account, &link.calendar_id, from, to) {
@@ -437,4 +573,184 @@ pub async fn open_web_link(url: String, app: AppHandle) -> AppResult<()> {
         });
     }
     crate::platform::open_url(&app, &url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::common_book::SharedCalendarLogin;
+    use crate::store::paths::Paths;
+    use crate::store::project_store::ProjectStore;
+    use crate::sync::oauth::{Endpoints, GoogleOAuth};
+    use crate::sync::secrets::MemoryStore;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const EMAIL: &str = "user@example.com";
+    const SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly";
+
+    fn secrets() -> Secrets {
+        Secrets::new(Arc::new(MemoryStore::new()))
+    }
+
+    fn open_store(dir: &std::path::Path) -> ProjectStore {
+        let now = NaiveDate::from_ymd_opt(2026, 12, 14)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap();
+        ProjectStore::open(Paths::new(dir), move || now, true).unwrap()
+    }
+
+    fn row(client: &str, token: &str) -> SharedCalendarLogin {
+        SharedCalendarLogin {
+            client: client.into(),
+            token: token.into(),
+            scope: SCOPE.into(),
+            saved_at: "2026-12-14T09:00:00+09:00".into(),
+        }
+    }
+
+    #[test]
+    fn login_writes_keychain_and_shared_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open_store(&dir.path().join("data"));
+        let secrets = secrets();
+        let login = new_shared_login("fake-refresh", SCOPE);
+        assert_eq!(login.client, ISSUING_CLIENT);
+        store_login_secret(&secrets, EMAIL, &login);
+        store.set_shared_calendar_login(EMAIL, &login);
+        assert_eq!(
+            secrets.get(CALENDAR_SERVICE, EMAIL).as_deref(),
+            Some("fake-refresh")
+        );
+        assert_eq!(
+            store.shared_calendar_logins(),
+            vec![(EMAIL.to_string(), login)]
+        );
+        assert!(store.common_dirty(), "the common workbook is to be saved");
+    }
+
+    #[test]
+    fn token_source_falls_back_to_shared_row_and_copies_to_keychain() {
+        let secrets = secrets();
+        let found = find_token(&secrets, EMAIL, Some(row("ios", "fake-shared")), false);
+        assert_eq!(found, Some(("fake-shared".to_string(), "ios".to_string())));
+        assert_eq!(
+            secrets.get(CALENDAR_SERVICE, EMAIL).as_deref(),
+            Some("fake-shared")
+        );
+        // The next lookup needs no row, and still knows which client issued the token.
+        assert_eq!(
+            find_token(&secrets, EMAIL, None, false),
+            Some(("fake-shared".to_string(), "ios".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_keychain_token_wins_over_the_shared_row() {
+        let secrets = secrets();
+        secrets.set(CALENDAR_SERVICE, EMAIL, "fake-own");
+        let found = find_token(&secrets, EMAIL, Some(row("ios", "fake-shared")), false);
+        assert_eq!(
+            found,
+            Some(("fake-own".to_string(), ISSUING_CLIENT.to_string()))
+        );
+    }
+
+    #[test]
+    fn ios_ignores_desktop_issued_rows() {
+        assert!(usable_on("ios", true));
+        assert!(usable_on("ios", false));
+        assert!(usable_on("desktop", false));
+        assert!(!usable_on("desktop", true));
+        assert!(!usable_on("something-else", false));
+        assert!(usable_on_this_device("ios"));
+        let secrets = secrets();
+        assert_eq!(
+            find_token(&secrets, EMAIL, Some(row("desktop", "fake")), true),
+            None
+        );
+        assert!(secrets.get(CALENDAR_SERVICE, EMAIL).is_none());
+    }
+
+    #[test]
+    fn logout_removes_shared_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open_store(&dir.path().join("data"));
+        let secrets = secrets();
+        let login = new_shared_login("fake-refresh", SCOPE);
+        store_login_secret(&secrets, EMAIL, &login);
+        store.set_shared_calendar_login(EMAIL, &login);
+        store.set_shared_calendar_login("other@example.com", &row("ios", "fake-other"));
+        let shared = store
+            .shared_calendar_logins()
+            .into_iter()
+            .next()
+            .map(|(_, l)| l);
+        let gone = forget_login(&secrets, EMAIL, shared);
+        store.remove_shared_calendar_login(EMAIL);
+        assert_eq!(
+            gone,
+            Some(("fake-refresh".to_string(), ISSUING_CLIENT.to_string()))
+        );
+        assert!(secrets.get_fresh(CALENDAR_SERVICE, EMAIL).is_none());
+        let left: Vec<String> = store
+            .shared_calendar_logins()
+            .into_iter()
+            .map(|(e, _)| e)
+            .collect();
+        assert_eq!(left, ["other@example.com"]);
+    }
+
+    #[test]
+    fn calendar_accounts_include_usable_shared_rows_once() {
+        let shared = vec![
+            ("a@example.com".to_string(), row("ios", "t")),
+            ("b@example.com".to_string(), row("desktop", "t")),
+            ("c@example.com".to_string(), row("ios", "t")),
+        ];
+        let own = vec!["c@example.com".to_string()];
+        assert_eq!(
+            accounts_with_shared(own.clone(), &shared, true),
+            ["c@example.com", "a@example.com"]
+        );
+        assert_eq!(
+            accounts_with_shared(own, &shared, false),
+            ["c@example.com", "a@example.com", "b@example.com"]
+        );
+    }
+
+    #[tokio::test]
+    async fn rejected_shared_token_is_not_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(
+                ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_grant"})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let endpoints = Endpoints {
+            auth_url: format!("{}/auth", server.uri()),
+            token_url: format!("{}/token", server.uri()),
+            revoke_url: format!("{}/revoke", server.uri()),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open_store(&dir.path().join("data"));
+        store.set_shared_calendar_login(EMAIL, &row("ios", "fake-shared"));
+        let oauth = GoogleOAuth::public_client("client-id", endpoints).unwrap();
+        let source = TokenSource::new(oauth, "fake-shared");
+        assert!(matches!(
+            source.access_token().await,
+            Err(OAuthError::InvalidGrant)
+        ));
+        assert!(matches!(
+            source.access_token().await,
+            Err(OAuthError::InvalidGrant)
+        ));
+        // The row stays: the device that issued it may log in again and replace it.
+        assert_eq!(store.shared_calendar_logins().len(), 1);
+    }
 }

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use super::common_book::SharedCalendarLogin;
 use super::project_store::{ProjectStore, invalid};
 use crate::error::AppResult;
 
@@ -57,6 +58,26 @@ impl ProjectStore {
                 (!links.is_empty()).then_some((project, links))
             })
             .collect()
+    }
+
+    /// The Google Calendar logins other devices (or this one) shared through the common workbook.
+    pub fn shared_calendar_logins(&self) -> Vec<(String, SharedCalendarLogin)> {
+        self.common.shared_calendar_logins()
+    }
+
+    /// Adds or replaces the shared login of `email`; the common workbook is saved by the caller's
+    /// normal write path.
+    pub fn set_shared_calendar_login(&mut self, email: &str, login: &SharedCalendarLogin) {
+        self.common.set_shared_calendar_login(email, login);
+        self.common_dirty = true;
+    }
+
+    pub fn remove_shared_calendar_login(&mut self, email: &str) {
+        let before = self.common.extra_settings.len();
+        self.common.remove_shared_calendar_login(email);
+        if self.common.extra_settings.len() != before {
+            self.common_dirty = true;
+        }
     }
 
     /// Sets the calendars of a project; an empty list takes them all off. The same calendar twice is kept once.

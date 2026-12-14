@@ -844,6 +844,30 @@ mod tests {
         assert_eq!(m.settings.keep_in_tray, r.settings.keep_in_tray);
     }
 
+    #[test]
+    fn shared_calendar_logins_added_on_two_devices_both_survive() {
+        use crate::store::common_book::SharedCalendarLogin;
+        let login = |client: &str| SharedCalendarLogin {
+            client: client.into(),
+            token: "fake-token".into(),
+            scope: "calendar.readonly".into(),
+            saved_at: "2026-12-14T09:00:00+09:00".into(),
+        };
+        let b = CommonBook::new_default();
+        let mut l = b.clone();
+        l.set_shared_calendar_login("a@example.com", &login("ios"));
+        let mut r = b.clone();
+        r.set_shared_calendar_login("b@example.com", &login("desktop"));
+        let m = merge_common(&b, &l, &r, Side::Remote);
+        let mut emails: Vec<String> = m
+            .shared_calendar_logins()
+            .into_iter()
+            .map(|(e, _)| e)
+            .collect();
+        emails.sort();
+        assert_eq!(emails, ["a@example.com", "b@example.com"]);
+    }
+
     use crate::store::project_book::{HEADERS, TASK_SHEET, read_project_book};
 
     fn today() -> NaiveDate {
