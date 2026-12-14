@@ -121,6 +121,12 @@ export function SettingsDialog({
   useEscLayer(open, () => onClose?.());
   const { reduced, t } = useMotionTiming();
 
+  // 開くたびに initialPane (呼び出し側が開く直前に変えることがある) で始める
+  useEffect(() => {
+    if (open) setPane(initialPane);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   // 閉じたら開き直したときのために初期状態へ戻す (閉じるアニメーション中の表示は固まった要素なので影響しない)。
   useEffect(() => {
     if (open) return;

@@ -66,6 +66,7 @@ import { useSync } from "./useSync";
 import { AttachmentEnvContext } from "./attachments/env";
 import { useAttachmentCounts, useAttachmentEnv, useNoteFiles } from "./useAttachments";
 import type { SyncConflicts } from "./useSyncConflicts";
+import { syncAction } from "./syncAction";
 import { formatSynced, syncErrorText, targetName } from "./syncText";
 
 type Flash = { text: string; tone: "error" | "info" };
@@ -143,16 +144,25 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const sync = useSync({ active: settingsOpen, onNotice: (text, tone) => setFlash({ text, tone }) });
   const syncStatus = sync.status;
   const syncState = syncStatus?.state ?? "off";
-  const syncClickable = syncState === "error" && !syncStatus?.suspect && !syncStatus?.authRejected;
+  const syncAct = syncAction({
+    state: syncState,
+    backend: sync.settings?.backend ?? (syncState === "off" ? "none" : "gdrive"),
+    tailnet: sync.tailnet?.state ?? null,
+    suspect: syncStatus?.suspect,
+    authRejected: syncStatus?.authRejected,
+    paused: syncStatus?.paused,
+    busy: !!sync.busy,
+  });
+  const syncClickable = syncAct === "sync" || syncAct === "reconnect";
   const [dismissedSyncError, setDismissedSyncError] = useState<string | null>(null);
   useEffect(() => {
     if (syncState !== "error") setDismissedSyncError(null);
   }, [syncState]);
-  // ヘッダーの同期アイコン: エラーのうち「今すぐ同期」で直らないもの (片側が空 / 認証の拒否) は設定の同期を開く。それ以外は今すぐ同期。
-  const syncNeedsSettings = !!syncStatus?.suspect || (syncState === "error" && !!syncStatus?.authRejected);
+  // ヘッダーの同期アイコン / ドロワーの同期: 状態に応じて今すぐ同期、Tailscale のつなぎ直し、設定の同期 (syncAction)。
   const headerSync = () => {
-    if (syncNeedsSettings) push({ kind: "settings" });
-    else if (syncState !== "syncing") void sync.syncNow(true);
+    if (syncAct === "settings") push({ kind: "settings" });
+    else if (syncAct === "reconnect") void sync.syncOrReconnect();
+    else if (syncAct === "sync") void sync.syncNow(true);
   };
   const syncErrorMessage =
     syncState === "error" && !syncStatus?.suspect && syncStatus?.message && syncStatus.message !== dismissedSyncError ? syncStatus.message : null;
@@ -608,7 +618,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
         onSync={() => {
           setDrawerOpen(false);
-          if (syncState === "off") dispatchNav({ type: "open", screen: { kind: "settings" } });
+          if (syncAct === "settings") dispatchNav({ type: "open", screen: { kind: "settings" } });
           else headerSync();
         }}
         onGo={drawerGo}
@@ -1003,7 +1013,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         lastSyncedAt={formatSynced(syncStatus?.lastSynced)}
         syncOffText="同期オフ"
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
-        onSync={syncState === "off" ? () => push({ kind: "settings" }) : headerSync}
+        onSync={headerSync}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}

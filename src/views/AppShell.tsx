@@ -24,7 +24,7 @@ export type AppShellProps = {
   /** Stories: the pixel width of the shell, overriding `width` (the layout still follows `width`). */
   widthPx?: number;
   /** No longer drawn: the narrow layout hides the sidebar instead of showing the icon rail. Kept so callers compile. */
-  rail?: Pick<SidebarRailProps, "onExpand" | "onAddTask" | "onNavigate" | "lastSyncedAt" | "syncDetail" | "syncOffText" | "syncErrorText" | "syncPausedText" | "onSyncClick">;
+  rail?: Pick<SidebarRailProps, "onExpand" | "onAddTask" | "onNavigate" | "lastSyncedAt" | "syncDetail" | "syncOffText" | "syncErrorText" | "syncPausedText" | "onSyncClick" | "syncHint">;
 };
 
 const HEIGHT = { 1440: 900, 960: 600, 390: 844 } as const;

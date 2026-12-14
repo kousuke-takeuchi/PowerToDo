@@ -29,6 +29,8 @@ export type SidebarProps = {
   syncPausedText?: string;
   /** 同期状態をクリックしたとき (エラーのときの「今すぐ同期」)。 */
   onSyncClick?: () => void;
+  /** 同期の表示のツールチップ (「今すぐ同期 (⌘R)」)。 */
+  syncHint?: string;
   onNavigate?: (target: SidebarProps["active"]) => void;
   onAddTask?: () => void;
   /** 「検索」をクリックしたとき。 */
@@ -65,6 +67,7 @@ export function Sidebar({
   syncErrorText,
   syncPausedText,
   onSyncClick,
+  syncHint,
   onNavigate,
   onAddTask,
   onSearch,
@@ -294,7 +297,7 @@ export function Sidebar({
       </section>
 
       <div style={{ flex: 1 }} />
-      <SyncStatus state={syncState} lastSyncedAt={lastSyncedAt} detail={syncDetail} offText={syncOffText} errorText={syncErrorText} pausedText={syncPausedText} onClick={onSyncClick} />
+      <SyncStatus state={syncState} lastSyncedAt={lastSyncedAt} detail={syncDetail} offText={syncOffText} errorText={syncErrorText} pausedText={syncPausedText} onClick={onSyncClick} hint={syncHint} />
     </div>
   );
 }

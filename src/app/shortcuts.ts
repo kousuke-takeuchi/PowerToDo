@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { dragKey, isImeKey, metaRowAction } from "./keys";
+import { dragKey, isImeKey, isReloadKey, isSyncKey, metaRowAction } from "./keys";
 
 /** True while typing: an INPUT / TEXTAREA / SELECT / contentEditable has focus, or the key belongs to an IME composition. */
 export function isTypingTarget(e: KeyboardEvent): boolean {
@@ -46,6 +46,8 @@ export type ShortcutHandlers = {
   goLabels: () => void;
   /** S: 「セクションを追加」。プロジェクトの画面 (アーカイブ済みを除く) だけ渡す。 */
   addSection?: () => void;
+  /** ⌘R / Ctrl+R: 今すぐ同期 (押しっぱなしでは繰り返さない)。 */
+  sync?: () => void;
   /** null while no list is on screen. */
   row: RowHandlers | null;
   /** false while a dialog is open (its own keys win). */
@@ -63,6 +65,13 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const h = ref.current;
+      // Must stay the first check: it also has to run while typing and while a dialog is open (`enabled` false),
+      // because the webview would otherwise reload the page. Verified by hand, not by a unit test.
+      if (isReloadKey(e) && !isImeKey(e)) {
+        e.preventDefault();
+        if (isSyncKey(e) && !e.repeat) h.sync?.();
+        return;
+      }
       const meta = e.metaKey || e.ctrlKey;
       if (meta && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         if (isImeKey(e)) return;

@@ -26,6 +26,7 @@ import { DocsPane } from "../views/DocsPane";
 import { QuickAddDialog } from "../views/QuickAddDialog";
 import { SearchDialog } from "../views/SearchDialog";
 import { SettingsDialog } from "../views/SettingsDialog";
+import type { SettingsPane } from "../views/SettingsDialog";
 import { CalendarDialogHost } from "../views/CalendarDialogHost";
 import { CalendarEventDialog } from "../views/CalendarEventDialog";
 import { OpenCalendarEventContext } from "./CalendarEventContext";
@@ -65,6 +66,7 @@ import { useReminders } from "./useReminders";
 import { useRowShortcuts } from "./useRowShortcuts";
 import { useSearchDialog } from "./useSearchDialog";
 import { useSaveErrors } from "./useSaveStatus";
+import { syncAction } from "./syncAction";
 import { formatSynced, syncErrorText, syncPausedText, targetName } from "./syncText";
 import { useSync } from "./useSync";
 import type { SyncConflicts } from "./useSyncConflicts";
@@ -99,6 +101,8 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const [sidebarClosed, setSidebarClosed] = useState(false);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The pane the settings dialog opens on: 「同期」 when opened from the sync status, otherwise 「アカウント」.
+  const [settingsPane, setSettingsPane] = useState<SettingsPane>("account");
   // 同期 (Phase 4): サイドバーの状態、競合 / 食い違い / エラーの帯、設定の「同期」ペイン
   const sync = useSync({ active: settingsOpen, onNotice: (text, tone) => setFlash({ text, tone }) });
   const calAccounts = useCalendarAccounts(settingsOpen, () => void cal.refresh(true));
@@ -110,8 +114,25 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const syncState = syncStatus?.state ?? "off";
   // 片方が空に見えて止まっているあいだ (帯で戻す方向を選ぶ) と、認証が断られたあいだ (ログインし直すか「確かめる」まで
   // 同期しない) は、「今すぐ同期」しても動かない
-  const syncClickable = syncState === "error" && !syncStatus?.suspect && !syncStatus?.authRejected;
-  const syncError = syncErrorText(syncStatus, syncClickable);
+  const syncAct = syncAction({
+    state: syncState,
+    // 設定を読む前 (同期が動いているとき) は、同期先は有るものとして扱う
+    backend: sync.settings?.backend ?? (syncState === "off" ? "none" : "gdrive"),
+    tailnet: sync.tailnet?.state ?? null,
+    suspect: syncStatus?.suspect,
+    authRejected: syncStatus?.authRejected,
+    paused: syncStatus?.paused,
+    busy: !!sync.busy,
+  });
+  const syncError = syncErrorText(syncStatus, syncAct === "sync" || syncAct === "reconnect");
+  const onSyncClick = () => {
+    if (syncAct === "sync") void sync.syncNow(true);
+    else if (syncAct === "reconnect") void sync.syncOrReconnect();
+    else if (syncAct === "settings") {
+      setSettingsPane("sync");
+      setSettingsOpen(true);
+    }
+  };
   const syncPaused = syncPausedText(syncStatus);
   // 同期のエラーの帯は閉じられる。エラーが続く間は同じ文言を出し直さず、直って別のエラーが起きたらまた出す。
   const [dismissedSyncError, setDismissedSyncError] = useState<string | null>(null);
@@ -142,6 +163,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const currentSummary = allSummaries.find((s) => s.name === current);
   const archived = nav.kind === "project" && !!currentSummary?.archived;
   const platform = usePlatform();
+  const syncHint = platform.os === "macos" ? "今すぐ同期 (⌘R)" : "今すぐ同期 (Ctrl+R)";
   // 操作の通知 (例: 読めない繰り返しがあったので通常の完了にした) は、エラーと同じフラッシュで出す。
   const showWarnings = useCallback((w: string[]) => setFlash({ text: w.join(" / "), tone: "error" }), []);
   const p = useProject(current, { onMutated: refreshSummaries, onWarnings: showWarnings });
@@ -343,6 +365,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   };
 
   const { openAny } = useRowShortcuts({
+    sync: onSyncClick,
     afterMove,
     screenMove,
     todayList: () => todayData.data?.today ?? [],
@@ -479,7 +502,8 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
       syncOffText="同期オフ"
       syncErrorText={syncError}
       syncPausedText={syncPaused}
-      onSyncClick={syncClickable ? () => void sync.syncNow(true) : undefined}
+      onSyncClick={onSyncClick}
+      syncHint={syncHint}
       displayName={displayName}
       onNavigate={navigate}
       onAddTask={() => {
@@ -493,6 +517,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
       onCreateProject={(name) => void createProject(name)}
       onOpenSettings={() => {
         setDrawer(false);
+        setSettingsPane("account");
         setSettingsOpen(true);
       }}
     />
@@ -1224,7 +1249,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
       <SettingsDialog
         open={settingsOpen}
         syncPane={sync.pane}
-        initialPane="account"
+        initialPane={settingsPane}
         onClose={() => setSettingsOpen(false)}
         dataPane={settingsPanes.data}
         generalPane={settingsPanes.general}
@@ -1281,7 +1306,8 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         syncOffText: "同期オフ",
         syncErrorText: syncError,
         syncPausedText: syncPaused,
-        onSyncClick: syncClickable ? () => void sync.syncNow(true) : undefined,
+        onSyncClick,
+        syncHint,
         onExpand: () => setDrawer(true),
         onAddTask: openQuickAdd,
         onNavigate: (t) => {
