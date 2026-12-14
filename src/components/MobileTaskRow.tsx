@@ -2,6 +2,7 @@ import type React from "react";
 import { ChevronDown, ChevronRight, Hash, Inbox, ListTree, MessageSquare, Paperclip, Repeat } from "lucide-react";
 import { Checkbox } from "./Checkbox";
 import { DateChip } from "./DateChip";
+import { formatEstimate } from "../app/estimate";
 import type { TaskRowProps } from "./TaskRow";
 
 /** Spec ④ iPhone §4.1-4.2. The list pads 15 at both sides; the text starts 12 after the 22 checkbox (x 49); a child's checkbox sits under its parent's text. */
@@ -20,7 +21,7 @@ const meta: React.CSSProperties = {
 
 export function MobileTaskRow(p: TaskRowProps) {
   const sub = p.subtasks;
-  const hasMeta = !!(p.date || p.recurring || sub || p.commentCount || p.attachmentCount || p.project);
+  const hasMeta = !!(p.date || p.recurring || p.estimateMinutes || sub || p.commentCount || p.attachmentCount || p.project);
   const twoOrMore = hasMeta || !!p.description;
   return (
     <div
@@ -78,6 +79,7 @@ export function MobileTaskRow(p: TaskRowProps) {
                 <Repeat size={12} />
               </span>
             )}
+            {p.estimateMinutes ? <span style={meta}>{formatEstimate(p.estimateMinutes)}</span> : null}
             {p.commentCount ? (
               <span style={meta} aria-label={`コメント ${p.commentCount} 件`}>
                 <MessageSquare size={12} aria-hidden />

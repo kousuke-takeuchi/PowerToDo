@@ -9,7 +9,7 @@ export function mobileRowProps(
   t: Task,
   c: RowContext,
   show: { date?: boolean; project?: boolean } = {},
-): Pick<TaskRowProps, "title" | "description" | "priority" | "date" | "recurring" | "commentCount" | "attachmentCount" | "project" | "projectColor" | "projectIsInbox"> {
+): Pick<TaskRowProps, "title" | "description" | "priority" | "date" | "recurring" | "estimateMinutes" | "commentCount" | "attachmentCount" | "project" | "projectColor" | "projectIsInbox"> {
   const inbox = c.inbox !== undefined && t.project === c.inbox;
   return {
     title: t.title,
@@ -17,6 +17,7 @@ export function mobileRowProps(
     priority: t.priority,
     date: dueWithTime(t, c.today, show.date !== false, c.now),
     recurring: t.rrule ? true : undefined,
+    estimateMinutes: t.estimateMinutes,
     commentCount: c.comments?.[`${t.project}/${t.no}`] || undefined,
     attachmentCount: c.attachments?.[`${t.project}/${t.no}`] || undefined,
     project: show.project ? (inbox ? "受信トレイ" : t.project) : undefined,

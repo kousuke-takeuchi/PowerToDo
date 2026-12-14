@@ -2,7 +2,7 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useMotionTiming } from "../motion";
-import { Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Flag, Folder, Paperclip, Repeat, Tag, X } from "lucide-react";
+import { Bell, Calendar, CalendarRange, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Flag, Folder, Paperclip, Repeat, Tag, Timer, Weight, X } from "lucide-react";
 import { AddTaskRow } from "../components/AddTaskRow";
 import { isImeKey } from "../app/keys";
 import { isTypingTarget } from "../app/shortcuts";
@@ -20,6 +20,8 @@ import { DatePicker } from "./DatePicker";
 import { LabelPicker } from "./LabelPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { PopRow, PopoverShell } from "./PopoverShell";
+import { ESTIMATE_CHOICES, formatEstimate, parseEstimate } from "../app/estimate";
+import { TextField } from "../components/TextField";
 import { useFitPopover } from "./useFitPopover";
 import { RecurrencePicker, recurrenceLabel } from "./RecurrencePicker";
 import { ReminderPicker, reminderSummary } from "./ReminderPicker";
@@ -32,7 +34,7 @@ export type TaskDialogProps = {
   subtasks: Task[];
   project: Project;
   section?: string;
-  initialPopover?: "start" | "date" | "recurrence" | "reminder" | "priority" | "project" | "labels";
+  initialPopover?: "start" | "date" | "recurrence" | "reminder" | "priority" | "weight" | "estimate" | "project" | "labels";
   onClose?: () => void;
   /** このタスクのコメント (古い順)。 */
   comments?: Comment[];
@@ -98,7 +100,7 @@ export type TaskDialogProps = {
 type Popover = NonNullable<TaskDialogProps["initialPopover"]>;
 
 // pen のポップオーバーは画面座標 (x 1040 = パネルの左端, y 300 / 420)。aside の border-left 1px の分だけ left: -1 で合わせる。パネルは画面上端から始まるので同じ値でよい。
-const POPOVER_TOP: Record<Popover, number> = { start: 260, date: 300, recurrence: 300, reminder: 420, priority: 340, project: 60, labels: 180 };
+const POPOVER_TOP: Record<Popover, number> = { start: 260, date: 300, recurrence: 300, reminder: 420, priority: 340, weight: 340, estimate: 340, project: 60, labels: 180 };
 
 const PRIORITIES: { value: 1 | 2 | 3 | 4; label: string }[] = [
   { value: 1, label: "P1 (高)" },
@@ -106,6 +108,43 @@ const PRIORITIES: { value: 1 | 2 | 3 | 4; label: string }[] = [
   { value: 3, label: "P3 (低)" },
   { value: 4, label: "P4 (なし)" },
 ];
+
+const WEIGHTS = [1, 2, 3, 4, 5];
+
+/** 見積もりのポップオーバーの中身: 選択肢、なし、時間の入力欄 (Enter で読む)。 */
+function EstimateBody({ value, onPick }: { value?: number; onPick: (v: number | null) => void }) {
+  const [text, setText] = useState("");
+  const [bad, setBad] = useState(false);
+  return (
+    <>
+      {ESTIMATE_CHOICES.map((m) => (
+        <PopRow key={m} icon={<Timer size={16} />} selected={value === m} ariaLabel={formatEstimate(m)} onClick={() => onPick(value === m ? null : m)}>
+          <span style={{ flex: 1, fontSize: 13, lineHeight: "19px" }}>{formatEstimate(m)}</span>
+        </PopRow>
+      ))}
+      <PopRow selected={value === undefined} ariaLabel="なし" onClick={() => onPick(null)}>
+        <span style={{ flex: 1, fontSize: 13, lineHeight: "19px" }}>なし</span>
+      </PopRow>
+      <TextField
+        value={text}
+        placeholder="1h30m、90"
+        ariaLabel="見積もりの時間"
+        onChange={(v) => {
+          setText(v);
+          setBad(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          const m = parseEstimate(text);
+          if (m === null) setBad(true);
+          else onPick(m);
+        }}
+      />
+      {bad && <span role="alert" style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-danger)" }}>時間を読めません</span>}
+    </>
+  );
+}
 
 const bareField: React.CSSProperties = {
   boxSizing: "border-box",
@@ -663,6 +702,45 @@ export function TaskDialog({
                 ))}
               </PopoverShell>
             )}
+            {popover === "weight" && (
+              <PopoverShell label="重さ" gap="var(--space-1)">
+                {WEIGHTS.map((w) => (
+                  <PopRow
+                    key={w}
+                    icon={<Weight size={16} />}
+                    selected={task.weight === w}
+                    ariaLabel={`重さ ${w}`}
+                    onClick={() => {
+                      onChange?.({ weight: task.weight === w ? null : w });
+                      setPopover(null);
+                    }}
+                  >
+                    <span style={{ flex: 1, fontSize: 13, lineHeight: "19px" }}>{w}</span>
+                  </PopRow>
+                ))}
+                <PopRow
+                  selected={task.weight === undefined}
+                  ariaLabel="なし"
+                  onClick={() => {
+                    if (task.weight !== undefined) onChange?.({ weight: null });
+                    setPopover(null);
+                  }}
+                >
+                  <span style={{ flex: 1, fontSize: 13, lineHeight: "19px" }}>なし</span>
+                </PopRow>
+              </PopoverShell>
+            )}
+            {popover === "estimate" && (
+              <PopoverShell label="見積もり" gap="var(--space-1)">
+                <EstimateBody
+                  value={task.estimateMinutes}
+                  onPick={(v) => {
+                    onChange?.({ estimateMinutes: v });
+                    setPopover(null);
+                  }}
+                />
+              </PopoverShell>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -696,6 +774,20 @@ export function TaskDialog({
         valueColor={`var(--color-priority-${task.priority})`}
         onClick={editable ? (row) => toggle("priority", row) : undefined}
         expanded={editable ? popover === "priority" : undefined}
+      />
+      <PropRow
+        icon={<Weight size={16} />}
+        name="重さ"
+        value={task.weight ? `${task.weight}` : "なし"}
+        onClick={editable ? (row) => toggle("weight", row) : undefined}
+        expanded={editable ? popover === "weight" : undefined}
+      />
+      <PropRow
+        icon={<Timer size={16} />}
+        name="見積もり"
+        value={task.estimateMinutes ? formatEstimate(task.estimateMinutes) : "なし"}
+        onClick={editable ? (row) => toggle("estimate", row) : undefined}
+        expanded={editable ? popover === "estimate" : undefined}
       />
       <PropRow
         icon={<Tag size={16} />}

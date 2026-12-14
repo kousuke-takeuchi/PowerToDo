@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { ChevronDown, ChevronRight, GripVertical, Hash, Pencil, Calendar, MessageSquare, Ellipsis, ListTree, Paperclip, Repeat } from "lucide-react";
 import { Checkbox } from "./Checkbox";
 import { DateChip } from "./DateChip";
+import { formatEstimate } from "../app/estimate";
 import { LabelChip } from "./LabelChip";
 import { MoreChip } from "./MoreChip";
 import { Button } from "./Button";
@@ -18,6 +19,8 @@ export type TaskRowProps = {
   date?: { label: string; tone: "success" | "danger" | "muted" };
   /** 繰り返しのタスク: 期限チップの右に小さな繰り返しアイコンを出す。 */
   recurring?: boolean;
+  /** 見積もり (分): 期限チップの隣に小さく出す。 */
+  estimateMinutes?: number;
   labels?: string[];
   moreCount?: number;
   project?: string;
@@ -184,7 +187,7 @@ function DesktopTaskRow(p: TaskRowProps) {
         {p.description && (
           <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{p.description}</div>
         )}
-        {(p.date || p.recurring || p.labels?.length || p.moreCount || p.project || p.subtasks || p.commentCount || p.attachmentCount) && (
+        {(p.date || p.recurring || p.estimateMinutes || p.labels?.length || p.moreCount || p.project || p.subtasks || p.commentCount || p.attachmentCount) && (
           <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center", flexWrap: "nowrap" }}>
             {p.date && <DateChip label={p.date.label} tone={p.date.tone} />}
             {p.recurring && (
@@ -192,6 +195,9 @@ function DesktopTaskRow(p: TaskRowProps) {
                 <Repeat size={12} />
               </span>
             )}
+            {p.estimateMinutes ? (
+              <span style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-muted)" }}>{formatEstimate(p.estimateMinutes)}</span>
+            ) : null}
             {p.labels?.map((l) => (
               <LabelChip key={l} name={l} />
             ))}

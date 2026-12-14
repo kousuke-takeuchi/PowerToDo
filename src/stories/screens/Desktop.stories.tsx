@@ -580,6 +580,23 @@ export const D03Labels: Story = {
   render: () => <DetailScreen initialPopover="labels" />,
 };
 
+const WEIGHT_ESTIMATE = { weight: 3, estimateMinutes: 90 };
+
+export const D03WeightEstimate: Story = {
+  name: "D-03 タスク詳細 (重さと見積もりあり)",
+  render: () => <DetailScreen patch={WEIGHT_ESTIMATE} />,
+};
+
+export const D03Weight: Story = {
+  name: "D-03 タスク詳細 (重さを選ぶ)",
+  render: () => <DetailScreen patch={WEIGHT_ESTIMATE} initialPopover="weight" />,
+};
+
+export const D03Estimate: Story = {
+  name: "D-03 タスク詳細 (見積もりを選ぶ)",
+  render: () => <DetailScreen patch={WEIGHT_ESTIMATE} initialPopover="estimate" />,
+};
+
 export const D03c: Story = {
   name: "D-03c コメントの編集",
   render: () => <DetailScreen initialCommentEdit="c1" />,

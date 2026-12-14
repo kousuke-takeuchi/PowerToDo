@@ -62,3 +62,5 @@ export const Playground: Story = {
     indent: { control: "inline-radio", options: [0, 1, 2] },
   },
 };
+
+export const WithEstimate: Story = { name: "見積もりあり", args: { ...base, estimateMinutes: 90 } };

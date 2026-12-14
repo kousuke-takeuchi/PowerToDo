@@ -406,6 +406,49 @@ export const M03StartSheet: Story = {
   ),
 };
 
+const M03_WEIGHT_ESTIMATE = { weight: 3, estimateMinutes: 90 };
+
+export const M03WeightEstimate: Story = {
+  name: "M-03 重さと見積もりあり",
+  render: () => (
+    <MobileTaskDetail
+      task={{ ...tasks[0], ...M03_WEIGHT_ESTIMATE }}
+      subtasks={byNo(4, 5, 7)}
+      project={projects.find((p) => p.name === "買い物")!}
+      section="今週"
+      onChange={() => undefined}
+    />
+  ),
+};
+
+export const M03WeightSheet: Story = {
+  name: "M-03 重さのシートを開いた",
+  render: () => (
+    <MobileTaskDetail
+      task={{ ...tasks[0], ...M03_WEIGHT_ESTIMATE }}
+      subtasks={byNo(4, 5, 7)}
+      project={projects.find((p) => p.name === "買い物")!}
+      section="今週"
+      onChange={() => undefined}
+      initialSheet="weight"
+    />
+  ),
+};
+
+export const M03EstimateSheet: Story = {
+  name: "M-03 見積もりのシートを開いた",
+  render: () => (
+    <MobileTaskDetail
+      task={{ ...tasks[0], ...M03_WEIGHT_ESTIMATE }}
+      subtasks={byNo(4, 5, 7)}
+      project={projects.find((p) => p.name === "買い物")!}
+      section="今週"
+      onChange={() => undefined}
+      initialSheet="estimate"
+    />
+  ),
+};
+
 export const M03StartLate: Story = {
   name: "M-03 開始日が期限より後",
   render: () => (
