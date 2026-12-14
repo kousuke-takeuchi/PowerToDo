@@ -34,7 +34,7 @@ test("blank_value_takes_defaults_and_input_trims", () => {
   assert.equal(v.priority, 4);
   assert.equal(changed(v, blankValue("受信トレイ", null, { due: "2026-10-25" })), false);
   const input = toInput({ ...v, title: "  牛乳を買う ", note: "" }, 7);
-  assert.deepEqual(input, { title: "牛乳を買う", section: null, priority: 4, due: "2026-10-25", dueTime: null, note: null, labels: [], parentNo: 7, rrule: null, reminders: [] });
+  assert.deepEqual(input, { title: "牛乳を買う", section: null, priority: 4, due: "2026-10-25", dueTime: null, note: null, labels: [], parentNo: 7, rrule: null, reminders: [], weight: null, estimateMinutes: null });
 });
 
 test("enter_submits_from_the_title_but_not_while_composing", () => {
@@ -62,7 +62,7 @@ test("edit_base_is_the_value_when_editing_began", () => {
   assert.equal(editBase(first, false, synced), null);
 });
 
-const none: QuickAddResult = { title: "牛乳を買う", due: null, dueTime: null, rrule: null, priority: null, project: null, labels: [], spans: [] };
+const none: QuickAddResult = { title: "牛乳を買う", due: null, dueTime: null, rrule: null, priority: null, weight: null, estimateMinutes: null, project: null, labels: [], spans: [] };
 
 test("applyParsed_without_tokens_only_sets_the_title", () => {
   const v = { ...blankValue("受信トレイ", null), title: "牛乳を買う", due: "2026-10-26", priority: 2 as const, labels: ["a"] };
@@ -111,4 +111,16 @@ test("shouldParse_always_when_adding_and_only_for_a_changed_title_when_editing",
   assert.equal(shouldParse("add", "  ", ""), false);
   assert.equal(shouldParse("edit", "資料", "資料"), false);
   assert.equal(shouldParse("edit", "資料 明日", "資料"), true);
+});
+
+test("applyParsed_carries_weight_and_estimate_and_changed_reports_them", () => {
+  const v = { ...blankValue("受信トレイ", null), title: "x w2 ~15m" };
+  const o = applyParsed(v, { ...none, title: "x", weight: 2, estimateMinutes: 15 });
+  assert.deepEqual([o.weight, o.estimateMinutes], [2, 15]);
+  assert.equal(changed(v, o), true);
+  assert.deepEqual(toPatch(blankValue("受信トレイ", null), o), { title: "x", weight: 2, estimateMinutes: 15 });
+  const i = toInput(o);
+  assert.deepEqual([i.weight, i.estimateMinutes], [2, 15]);
+  // An unmentioned weight stays.
+  assert.equal(applyParsed(o, { ...none, title: "y" }).weight, 2);
 });

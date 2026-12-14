@@ -10,6 +10,8 @@ export type EditorValue = {
   labels: string[];
   reminders: string[];
   rrule?: string;
+  weight?: number | null;
+  estimateMinutes?: number | null;
   project: string;
   section: string | null;
 };
@@ -24,6 +26,8 @@ export function editorValueOf(t: Task): EditorValue {
     labels: [...t.labels],
     reminders: [...t.reminders],
     rrule: t.rrule,
+    weight: t.weight,
+    estimateMinutes: t.estimateMinutes,
     project: t.project,
     section: t.category,
   };
@@ -45,6 +49,8 @@ export function changed(a: EditorValue, b: EditorValue): boolean {
     !same(a.labels, b.labels) ||
     !same(a.reminders, b.reminders) ||
     a.rrule !== b.rrule ||
+    (a.weight ?? null) !== (b.weight ?? null) ||
+    (a.estimateMinutes ?? null) !== (b.estimateMinutes ?? null) ||
     a.project !== b.project ||
     a.section !== b.section
   );
@@ -63,6 +69,8 @@ export function toInput(v: EditorValue, parentNo?: number): TaskInput {
     parentNo: parentNo ?? null,
     rrule: v.rrule ?? null,
     reminders: v.reminders,
+    weight: v.weight ?? null,
+    estimateMinutes: v.estimateMinutes ?? null,
   };
 }
 
@@ -77,6 +85,8 @@ export function toPatch(before: EditorValue, after: EditorValue): TaskPatch {
   if (!same(after.labels, before.labels)) p.labels = after.labels;
   if (!same(after.reminders, before.reminders)) p.reminders = after.reminders;
   if (after.rrule !== before.rrule) p.rrule = after.rrule ?? null;
+  if ((after.weight ?? null) !== (before.weight ?? null)) p.weight = after.weight ?? null;
+  if ((after.estimateMinutes ?? null) !== (before.estimateMinutes ?? null)) p.estimateMinutes = after.estimateMinutes ?? null;
   return p;
 }
 
@@ -126,7 +136,7 @@ export function shouldParse(mode: "add" | "edit", title: string, initialTitle: s
 
 /**
  * Merges what quick add read from the title into the editor value (spec §13). A field is replaced only when the text had
- * its token: date (and its time), time, recurrence, priority, `#project`. Labels are added to the chosen ones. The rest of the
+ * its token: date (and its time), time, recurrence, priority, weight, estimate, `#project`. Labels are added to the chosen ones. The rest of the
  * text is the title; if nothing is left, the value is returned unchanged. `projects`: names the `#project` may match.
  */
 export function applyParsed(v: EditorValue, r: QuickAddResult, projects: string[] = []): EditorValue {
@@ -139,6 +149,8 @@ export function applyParsed(v: EditorValue, r: QuickAddResult, projects: string[
   if (r.dueTime) out.dueTime = r.dueTime;
   if (r.rrule) out.rrule = r.rrule;
   if (r.priority) out.priority = r.priority;
+  if (r.weight !== null) out.weight = r.weight;
+  if (r.estimateMinutes !== null) out.estimateMinutes = r.estimateMinutes;
   for (const l of r.labels) if (!out.labels.includes(l)) out.labels = [...out.labels, l];
   if (target !== undefined && target !== v.project) {
     out.project = target;

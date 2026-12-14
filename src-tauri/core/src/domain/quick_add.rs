@@ -698,4 +698,18 @@ mod tests {
         assert_eq!(parse_duration("1440m"), Some(1440));
         assert_eq!(parse_duration("1441m"), None);
     }
+
+    #[test]
+    fn later_weight_and_estimate_win() {
+        assert_eq!(run("x w2 w4").weight, Some(4));
+        assert_eq!(run("x ~10m for 1h").estimate_minutes, Some(60));
+    }
+
+    #[test]
+    fn estimate_after_a_date_keeps_the_date() {
+        let r = run("会議 明日 for 30m");
+        assert_eq!(r.title, "会議");
+        assert_eq!(r.due, Some(d("2026-10-14")));
+        assert_eq!(r.estimate_minutes, Some(30));
+    }
 }
