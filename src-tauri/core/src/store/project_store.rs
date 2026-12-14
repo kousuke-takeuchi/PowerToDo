@@ -21,7 +21,9 @@ use serde::Serialize;
 
 use super::activity;
 use super::comments;
-use super::common_book::{COMMON_FILE, CommonBook, Settings, read_common_book, write_common_book};
+use super::common_book::{
+    COMMON_FILE, CommonBook, ProductivitySettings, Settings, read_common_book, write_common_book,
+};
 use super::external::{Fingerprint, Verdict, fingerprint, verdict};
 pub(crate) use super::paths::CONFLICT_MARK;
 use super::paths::{Paths, validate_project_name};
@@ -1994,6 +1996,32 @@ impl ProjectStore {
         };
         self.common_dirty = true;
         Ok(self.common.settings.clone())
+    }
+
+    pub fn productivity_settings(&self) -> ProductivitySettings {
+        self.common.productivity.clone()
+    }
+
+    /// Stores the shared karma and goal settings. A change of `vacation` also writes a dated
+    /// vacation line to the activity log (when a device is set), so past days keep their rules.
+    pub fn set_productivity_settings(&mut self, s: ProductivitySettings) -> AppResult<()> {
+        let mut s = s;
+        s.days_off.retain(|d| (1..=7).contains(d));
+        s.days_off.sort_unstable();
+        s.days_off.dedup();
+        let vacation_changed = s.vacation != self.common.productivity.vacation;
+        self.common.productivity = s.clone();
+        self.common_dirty = true;
+        if vacation_changed && let Some(device) = self.activity_device.clone() {
+            let now = self.now();
+            let now_ms = now.and_utc().timestamp_millis().max(0) as u64;
+            let line =
+                activity::Entry::vacation(comments::new_id(now_ms), now, &device, s.vacation);
+            if let Err(e) = activity::append(&self.paths, &device, &[line]) {
+                eprintln!("activity log not written: {e}");
+            }
+        }
+        Ok(())
     }
 
     pub fn labels(&self) -> Vec<Label> {
@@ -4646,6 +4674,47 @@ mod tests {
         assert!(!has_comments(&e, "A", 1) && !has_comments(&e, "A", 2));
     }
     // ---- activity log (completions and reopenings) ----
+
+    #[test]
+    fn productivity_settings_are_stored_and_a_vacation_change_is_logged() {
+        use crate::store::activity::Op;
+        let mut e = activity_env();
+        assert_eq!(
+            e.store.productivity_settings(),
+            ProductivitySettings::default()
+        );
+        let mut s = e.store.productivity_settings();
+        s.daily_goal = 3;
+        s.days_off = vec![7, 7, 9, 1];
+        e.store.set_productivity_settings(s.clone()).unwrap();
+        assert!(e.store.common_dirty());
+        assert!(log_of(&e).is_empty());
+        s.days_off = vec![1, 7];
+        assert_eq!(e.store.productivity_settings(), s);
+
+        later(&e);
+        s.vacation = true;
+        e.store.set_productivity_settings(s.clone()).unwrap();
+        // Saving the same value again adds no line.
+        e.store.set_productivity_settings(s.clone()).unwrap();
+        let lines = log_of(&e);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].op, Op::Vacation);
+        assert_eq!(lines[0].on, Some(true));
+        assert_eq!(lines[0].device, "dev-a");
+
+        e.store.save_common().unwrap();
+        assert_eq!(e.reopen().productivity_settings(), s);
+    }
+
+    #[test]
+    fn productivity_settings_without_a_device_log_nothing() {
+        let mut e = env();
+        let mut s = e.store.productivity_settings();
+        s.vacation = true;
+        e.store.set_productivity_settings(s).unwrap();
+        assert!(log_of(&e).is_empty());
+    }
 
     fn activity_env() -> Env {
         let mut e = env();

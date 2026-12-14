@@ -10,7 +10,7 @@ use chrono::NaiveDate;
 use crate::domain::model::{Label, Project, TODAY_ORDER, Task};
 use crate::error::AppResult;
 use crate::store::common_book::{
-    COMMON_FILE, CommonBook, Settings, read_common_book, write_common_book,
+    COMMON_FILE, CommonBook, ProductivitySettings, Settings, read_common_book, write_common_book,
 };
 use crate::store::project_book::{ProjectBook, read_project_book, write_project_book};
 use crate::sync::Side;
@@ -310,6 +310,22 @@ fn merge_settings(b: &Settings, l: &Settings, r: &Settings, newer: Side) -> Sett
     }
 }
 
+fn merge_productivity(
+    b: &ProductivitySettings,
+    l: &ProductivitySettings,
+    r: &ProductivitySettings,
+    newer: Side,
+) -> ProductivitySettings {
+    ProductivitySettings {
+        karma: pick(&b.karma, &l.karma, &r.karma, newer),
+        daily_goal: pick(&b.daily_goal, &l.daily_goal, &r.daily_goal, newer),
+        weekly_goal: pick(&b.weekly_goal, &l.weekly_goal, &r.weekly_goal, newer),
+        celebrate: pick(&b.celebrate, &l.celebrate, &r.celebrate, newer),
+        days_off: pick(&b.days_off, &l.days_off, &r.days_off, newer),
+        vacation: pick(&b.vacation, &l.vacation, &r.vacation, newer),
+    }
+}
+
 /// Keyed pairs (設定 rows this version does not know), in merged key order.
 fn merge_pairs(
     base: &[(String, String)],
@@ -437,6 +453,12 @@ pub fn merge_common(
         holiday_names,
         unparsed_holidays: Vec::new(),
         settings: merge_settings(&base.settings, &local.settings, &remote.settings, newer),
+        productivity: merge_productivity(
+            &base.productivity,
+            &local.productivity,
+            &remote.productivity,
+            newer,
+        ),
         extra_settings: merge_pairs(
             &base.extra_settings,
             &local.extra_settings,
@@ -842,6 +864,20 @@ mod tests {
         assert_eq!(m.holidays, l.holidays);
         assert_eq!(m.settings.display_name, "たろう");
         assert_eq!(m.settings.keep_in_tray, r.settings.keep_in_tray);
+    }
+
+    #[test]
+    fn productivity_settings_merge_field_by_field() {
+        let b = CommonBook::new_default();
+        let mut l = b.clone();
+        l.productivity.daily_goal = 3;
+        let mut r = b.clone();
+        r.productivity.vacation = true;
+        r.productivity.days_off = vec![7];
+        let m = merge_common(&b, &l, &r, Side::Remote);
+        assert_eq!(m.productivity.daily_goal, 3);
+        assert!(m.productivity.vacation);
+        assert_eq!(m.productivity.days_off, vec![7]);
     }
 
     #[test]
