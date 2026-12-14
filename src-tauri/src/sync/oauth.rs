@@ -314,7 +314,12 @@ impl GoogleOAuth {
     /// embeds its id); `"desktop"` is the desktop client with its secret, `None` on iOS. `None`
     /// too for an unknown kind or a build made without the matching file.
     pub fn for_client(kind: &str) -> Option<Result<Self, OAuthError>> {
-        for_client_with(kind, cfg!(target_os = "ios"), client(), ios_client_id())
+        #[cfg(not(target_os = "ios"))]
+        let desktop = client();
+        // The desktop client (with its secret) is not in the iOS binary.
+        #[cfg(target_os = "ios")]
+        let desktop = None;
+        for_client_with(kind, cfg!(target_os = "ios"), desktop, ios_client_id())
     }
 
     fn authorization_url(
