@@ -531,8 +531,6 @@ fn tick(app: &AppHandle, look: Look) -> bool {
         return false;
     };
     let now = now();
-    #[cfg(target_os = "ios")]
-    let icon_badge = state.icon_badge();
     let outcome = {
         let mut fired = state.lock_fired();
         // Normally already bound by `app_state` / `set_data_dir`; a switch counts as a start.
@@ -570,7 +568,10 @@ fn tick(app: &AppHandle, look: Look) -> bool {
     }
     #[cfg(target_os = "ios")]
     {
-        badge::update(app, &tasks, now, icon_badge);
+        if look == Look::Resumed {
+            badge::reset();
+        }
+        badge::update(app, &tasks, now);
         reschedule(app);
     }
     true
@@ -610,19 +611,10 @@ fn notify_summary(app: &AppHandle, count: usize) {
     }
 }
 
-/// iOS: keeps the OS's scheduled notifications equal to the nearest [`IOS_SCHEDULE_LIMIT`]
+/// iOS: keeps the OS's scheduled notifications equal to the nearest [`IOS_SCHEDULE_LIMIT`] (less the badge's requests while it is on)
 /// upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
 /// previous ids are cancelled and the new ones registered. Permission is asked for the first
 /// time something is to be scheduled; when denied nothing is registered.
-/// iOS: brings the icon badge in line with the tasks now (the setting just changed).
-#[cfg(target_os = "ios")]
-pub fn refresh_badge(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    if let Some((tasks, _, _)) = state.reminder_inputs() {
-        badge::update(app, &tasks, now(), state.icon_badge());
-    }
-}
-
 #[cfg(target_os = "ios")]
 pub fn reschedule(app: &AppHandle) {
     // One reschedule at a time (the 30 s look and the move to the background can overlap).
@@ -636,6 +628,25 @@ pub fn reschedule(app: &AppHandle) {
     reschedule_with(app, &tasks, &settings, &data_dir);
 }
 
+/// iOS: brings the icon badge in line with the tasks now (a task or the setting changed). Runs off the
+/// calling thread (the plugin calls block); calls arriving while one is queued share it.
+#[cfg(target_os = "ios")]
+pub fn refresh_badge(app: &AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+    if QUEUED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        QUEUED.store(false, Ordering::Release);
+        let state = app.state::<AppState>();
+        if let Some((tasks, _, _)) = state.reminder_inputs() {
+            badge::update(&app, &tasks, now());
+        }
+    });
+}
+
 #[cfg(target_os = "ios")]
 fn reschedule_with(app: &AppHandle, tasks: &[Task], settings: &Settings, data_dir: &Path) {
     use tauri_plugin_notification::{PermissionState, Schedule};
@@ -645,7 +656,13 @@ fn reschedule_with(app: &AppHandle, tasks: &[Task], settings: &Settings, data_di
     let (plan, old_ids) = {
         let fired = state.lock_fired();
         let plan = if settings.notifications {
-            upcoming(tasks, &fired, now, settings, IOS_SCHEDULE_LIMIT)
+            upcoming(
+                tasks,
+                &fired,
+                now,
+                settings,
+                badge::reminder_limit(IOS_SCHEDULE_LIMIT, state.icon_badge()),
+            )
         } else {
             Vec::new()
         };

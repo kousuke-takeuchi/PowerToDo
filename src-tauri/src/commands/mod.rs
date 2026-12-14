@@ -708,12 +708,16 @@ impl SyncHost for TauriSyncHost {
 
     fn projects_reloaded(&self, names: &[String]) {
         emit_changed(&self.app, names, ChangeReason::Sync);
+        #[cfg(target_os = "ios")]
+        crate::scheduler::refresh_badge(&self.app);
         // A re-read file can come back normalized (dirty).
         schedule_dirty(&self.app, &self.app.state::<AppState>());
     }
 
     fn project_list_changed(&self, common_reloaded: bool) {
         emit_projects_changed(&self.app, common_reloaded);
+        #[cfg(target_os = "ios")]
+        crate::scheduler::refresh_badge(&self.app);
         // An adopted file or a re-listed project dirties the common workbook.
         schedule_dirty(&self.app, &self.app.state::<AppState>());
     }
@@ -804,6 +808,8 @@ fn mutate<T>(
     if common || common_dirty {
         state.saver.schedule_common(app.clone());
     }
+    #[cfg(target_os = "ios")]
+    crate::scheduler::refresh_badge(app);
     Ok(out)
 }
 
@@ -1305,9 +1311,7 @@ pub async fn icon_badge(state: State<'_, AppState>) -> AppResult<bool> {
     Ok(cfg!(target_os = "ios") && state.icon_badge())
 }
 
-/// Turns the icon badge on or off (this device's `settings.json`). Turning it on asks for the notification
-/// permission when it has not been asked yet (the OS needs it to show a badge); the number itself is set by the
-/// scheduler's next look, which this triggers right away.
+/// Turns the icon badge on or off (this device's `settings.json`) and applies it at once.
 #[tauri::command]
 pub async fn set_icon_badge(on: bool, app: AppHandle) -> AppResult<()> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1323,17 +1327,9 @@ pub async fn set_icon_badge(on: bool, app: AppHandle) -> AppResult<()> {
         }
         #[cfg(target_os = "ios")]
         {
-            use tauri_plugin_notification::PermissionState;
-            if on {
-                let notification = app.notification();
-                if matches!(
-                    notification.permission_state(),
-                    Ok(PermissionState::Prompt | PermissionState::PromptWithRationale)
-                ) {
-                    let _ = notification.request_permission();
-                }
-            }
+            // The badge update asks for the permission; the reminders' room depends on the badge.
             crate::scheduler::refresh_badge(&app);
+            crate::scheduler::reschedule(&app);
         }
         Ok(())
     })
