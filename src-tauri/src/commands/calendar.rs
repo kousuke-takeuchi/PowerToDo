@@ -179,13 +179,29 @@ fn find_token(
     }
 }
 
+/// Which (token, client) pairs Google is to be told to forget: the keychain's, and the shared row's too when this
+/// device can use its client and it holds another token (other devices read that row, so it must stop working).
+fn tokens_to_revoke(
+    own: Option<(String, String)>,
+    row: Option<SharedCalendarLogin>,
+    usable: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = own.into_iter().collect();
+    if let Some(r) = row.filter(|r| usable(&r.client)) {
+        if !out.iter().any(|(t, _)| *t == r.token) {
+            out.push((r.token, r.client));
+        }
+    }
+    out
+}
+
 /// Takes the login of `account` out of the keychain and returns what Google is to be told to forget (token, client):
-/// the keychain's, else the shared row's when this device can use it. May block.
+/// the keychain's and, when this device can use it, the shared row's (see `tokens_to_revoke`). May block.
 fn forget_login(
     secrets: &Secrets,
     account: &str,
     shared: Option<SharedCalendarLogin>,
-) -> Option<(String, String)> {
+) -> Vec<(String, String)> {
     let own = secrets.get_fresh(CALENDAR_SERVICE, account).map(|t| {
         let client = secrets
             .get_fresh(CLIENT_SERVICE, account)
@@ -194,11 +210,7 @@ fn forget_login(
     });
     let _ = secrets.delete(CALENDAR_SERVICE, account);
     let _ = secrets.delete(CLIENT_SERVICE, account);
-    own.or_else(|| {
-        shared
-            .filter(|r| usable_on_this_device(&r.client))
-            .map(|r| (r.token, r.client))
-    })
+    tokens_to_revoke(own, shared, usable_on_this_device)
 }
 
 /// The accounts of this device's file, then the shared logins `usable` accepts (each once).
@@ -424,11 +436,12 @@ pub async fn calendar_logout(email: String, app: AppHandle) -> AppResult<Calenda
     let a = email.clone();
     let gone = blocking(move || forget_login(&secrets, &a, shared)).await?;
     let mut revoked = true;
-    if let Some((token, client)) = &gone {
-        revoked = match GoogleOAuth::for_client(client) {
+    for (token, client) in &gone {
+        let ok = match GoogleOAuth::for_client(client) {
             Some(Ok(oauth)) => oauth.revoke(token).await.is_ok(),
             _ => false,
         };
+        revoked &= ok;
     }
     drop_source(&email);
     let e = email.clone();
@@ -823,7 +836,7 @@ mod tests {
         store.remove_shared_calendar_login(EMAIL);
         assert_eq!(
             gone,
-            Some(("fake-refresh".to_string(), ISSUING_CLIENT.to_string()))
+            vec![("fake-refresh".to_string(), ISSUING_CLIENT.to_string())]
         );
         assert!(secrets.get_fresh(CALENDAR_SERVICE, EMAIL).is_none());
         let left: Vec<String> = store
@@ -850,5 +863,35 @@ mod tests {
             accounts_with_shared(own, &shared, |c| usable_on(c, false)),
             ["c@example.com", "a@example.com", "b@example.com"]
         );
+    }
+
+    #[test]
+    fn revokes_the_row_token_too_when_it_differs_and_is_usable() {
+        let own = Some(("own".to_string(), "desktop".to_string()));
+        let usable = |c: &str| usable_on(c, true);
+        // Different token, usable client: both.
+        assert_eq!(
+            tokens_to_revoke(own.clone(), Some(row("ios", "other")), usable),
+            vec![
+                ("own".to_string(), "desktop".to_string()),
+                ("other".to_string(), "ios".to_string())
+            ]
+        );
+        // Same token: once.
+        assert_eq!(
+            tokens_to_revoke(own.clone(), Some(row("ios", "own")), usable),
+            vec![("own".to_string(), "desktop".to_string())]
+        );
+        // Client this build cannot use: row left alone.
+        assert_eq!(
+            tokens_to_revoke(own.clone(), Some(row("ios", "other")), |c| c != "ios"),
+            vec![("own".to_string(), "desktop".to_string())]
+        );
+        // No keychain token: the row's.
+        assert_eq!(
+            tokens_to_revoke(None, Some(row("ios", "other")), usable),
+            vec![("other".to_string(), "ios".to_string())]
+        );
+        assert!(tokens_to_revoke(None, None, usable).is_empty());
     }
 }
