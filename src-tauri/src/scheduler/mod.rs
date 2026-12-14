@@ -21,6 +21,8 @@ use crate::store::common_book::Settings;
 pub use crate::store::fired::{Fired, ReminderItem, ReminderKey, ScheduledEntry};
 use crate::window;
 
+pub mod badge;
+
 /// How often the scheduler looks for due reminders.
 const PERIOD: StdDuration = StdDuration::from_secs(30);
 /// Until the data folder is open (the UI opens it with its first `app_state`), look this often,
@@ -529,6 +531,8 @@ fn tick(app: &AppHandle, look: Look) -> bool {
         return false;
     };
     let now = now();
+    #[cfg(target_os = "ios")]
+    let icon_badge = state.icon_badge();
     let outcome = {
         let mut fired = state.lock_fired();
         // Normally already bound by `app_state` / `set_data_dir`; a switch counts as a start.
@@ -565,7 +569,10 @@ fn tick(app: &AppHandle, look: Look) -> bool {
         );
     }
     #[cfg(target_os = "ios")]
-    reschedule(app);
+    {
+        badge::update(app, &tasks, now, icon_badge);
+        reschedule(app);
+    }
     true
 }
 
@@ -607,6 +614,15 @@ fn notify_summary(app: &AppHandle, count: usize) {
 /// upcoming reminders. Nothing happens when `fired.scheduled` already matches; otherwise the
 /// previous ids are cancelled and the new ones registered. Permission is asked for the first
 /// time something is to be scheduled; when denied nothing is registered.
+/// iOS: brings the icon badge in line with the tasks now (the setting just changed).
+#[cfg(target_os = "ios")]
+pub fn refresh_badge(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if let Some((tasks, _, _)) = state.reminder_inputs() {
+        badge::update(app, &tasks, now(), state.icon_badge());
+    }
+}
+
 #[cfg(target_os = "ios")]
 pub fn reschedule(app: &AppHandle) {
     // One reschedule at a time (the 30 s look and the move to the background can overlap).

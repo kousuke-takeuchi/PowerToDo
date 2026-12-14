@@ -513,11 +513,14 @@ const dataDirHint = "「ファイル」アプリの「このiPhone内 → PowerT
 function LiveSettings({ permission }: { permission: "granted" | "denied" | "prompt" }) {
   const [enabled, setEnabled] = useState(true);
   const [name, setName] = useState("たろう");
+  const [badge, setBadge] = useState(true);
   return (
     <MobileSettings today={TODAY}
       sync={syncPane}
       notifications={{ enabled, permission }}
       onToggleNotifications={setEnabled}
+      iconBadge={{ on: badge }}
+      onToggleIconBadge={setBadge}
       onRequestPermission={noop}
       displayName={name}
       onDisplayName={async (v) => {

@@ -242,6 +242,9 @@ export const api = {
   /** 起動時に開く画面 (この端末の settings.json)。 */
   startView: () => invoke<StartView>("start_view"),
   setStartView: (view: StartView) => invoke<null>("set_start_view", { view }),
+  /** アプリのアイコンに今日と期限切れの数を出すか (この端末の settings.json)。iPhone 以外は常に false。 */
+  iconBadge: () => invoke<boolean>("icon_badge"),
+  setIconBadge: (on: boolean) => invoke<null>("set_icon_badge", { on }),
   /** ログイン時に起動するか (OS の登録の状態)。 */
   autostartStatus: () => invoke<AutostartDto>("autostart_status"),
   /** ログイン時に起動するかを OS に登録 / 解除する。返るのは OS の状態。失敗は日本語の文で reject する。 */

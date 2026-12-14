@@ -135,6 +135,12 @@ impl AppState {
             .map(|s| (s.all_tasks(), s.settings(), s.paths().data_dir.clone()))
     }
 
+    /// Whether the app icon shows the task count (this device's setting).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub(crate) fn icon_badge(&self) -> bool {
+        self.lock_settings().icon_badge
+    }
+
     /// The open data folder (store lock taken and released).
     pub(crate) fn current_data_dir(&self) -> Option<PathBuf> {
         self.lock_store()
@@ -1285,6 +1291,50 @@ pub async fn set_start_view(view: StartView, app: AppHandle) -> AppResult<()> {
         };
         next.save(state.app_data_dir())?;
         *state.lock_settings() = next;
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::Io {
+        message: format!("内部エラー: {e}"),
+    })?
+}
+
+/// Whether the app icon shows today's and overdue task count. Always `false` off iOS (there is no icon badge).
+#[tauri::command]
+pub async fn icon_badge(state: State<'_, AppState>) -> AppResult<bool> {
+    Ok(cfg!(target_os = "ios") && state.icon_badge())
+}
+
+/// Turns the icon badge on or off (this device's `settings.json`). Turning it on asks for the notification
+/// permission when it has not been asked yet (the OS needs it to show a badge); the number itself is set by the
+/// scheduler's next look, which this triggers right away.
+#[tauri::command]
+pub async fn set_icon_badge(on: bool, app: AppHandle) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        {
+            let _writer = state.sync_rt.lock_settings_write();
+            let next = AppSettings {
+                icon_badge: on,
+                ..state.lock_settings().clone()
+            };
+            next.save(state.app_data_dir())?;
+            *state.lock_settings() = next;
+        }
+        #[cfg(target_os = "ios")]
+        {
+            use tauri_plugin_notification::PermissionState;
+            if on {
+                let notification = app.notification();
+                if matches!(
+                    notification.permission_state(),
+                    Ok(PermissionState::Prompt | PermissionState::PromptWithRationale)
+                ) {
+                    let _ = notification.request_permission();
+                }
+            }
+            crate::scheduler::refresh_badge(&app);
+        }
         Ok(())
     })
     .await

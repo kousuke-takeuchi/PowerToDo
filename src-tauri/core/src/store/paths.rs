@@ -105,7 +105,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
 
 /// The app's own settings, kept in `<app_data_dir>/settings.json` (not in the data folder, so
 /// it can say where the data folder is).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +131,27 @@ pub struct AppSettings {
         skip_serializing_if = "StartView::is_default"
     )]
     pub start_view: StartView,
+    /// Show today's and overdue task count on the app icon (iPhone). Per device. On unless the
+    /// user turned it off; left out of the file while on.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub icon_badge: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings {
+            data_dir: None,
+            sync: SyncSettings::default(),
+            updates: UpdateSettings::default(),
+            autostart: None,
+            start_view: StartView::default(),
+            icon_badge: true,
+        }
+    }
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// The screen opened at launch. An unknown value (a newer version's) reads as the default.
@@ -332,6 +353,25 @@ mod tests {
             StartView::Today,
             "an unknown value reads as the default"
         );
+    }
+
+    #[test]
+    fn icon_badge_defaults_on_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(AppSettings::default().icon_badge);
+        std::fs::write(dir.path().join("settings.json"), "{}").unwrap();
+        assert!(AppSettings::load(dir.path()).unwrap().icon_badge);
+        AppSettings::default().save(dir.path()).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(!text.contains("iconBadge"), "{text}");
+        let s = AppSettings {
+            icon_badge: false,
+            ..AppSettings::default()
+        };
+        s.save(dir.path()).unwrap();
+        let text = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(text.contains("\"iconBadge\": false"), "{text}");
+        assert!(!AppSettings::load(dir.path()).unwrap().icon_badge);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{PluginApi, PluginHandle};
 use tauri::{AppHandle, Runtime};
 
-use crate::{Error, PathInfo, Result};
+use crate::{BadgeAt, Error, PathInfo, Result};
 
 tauri::ios_plugin_binding!(init_plugin_powertodo_ios);
 
@@ -94,5 +94,28 @@ impl<R: Runtime> PowerToDoIos<R> {
             }
             Err(e) => Err(Error::Failed(e.to_string())),
         }
+    }
+
+    /// Sets the number on the app icon (0 hides it).
+    pub fn set_badge(&self, count: u32) -> Result<()> {
+        #[derive(Serialize)]
+        struct Args {
+            count: u32,
+        }
+        self.0
+            .run_mobile_plugin::<()>("setBadge", Args { count })
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// Replaces the badge-only notifications (ids starting with `badge-`) with `items`. Other
+    /// scheduled notifications are left alone.
+    pub fn schedule_badges(&self, items: &[BadgeAt]) -> Result<()> {
+        #[derive(Serialize)]
+        struct Args<'a> {
+            items: &'a [BadgeAt],
+        }
+        self.0
+            .run_mobile_plugin::<()>("scheduleBadges", Args { items })
+            .map_err(|e| Error::Failed(e.to_string()))
     }
 }

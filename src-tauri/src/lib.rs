@@ -195,6 +195,8 @@ pub fn run() {
             commands::update_settings,
             commands::start_view,
             commands::set_start_view,
+            commands::icon_badge,
+            commands::set_icon_badge,
             commands::view_options,
             commands::set_view_option,
             commands::today_view,

@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use tauri::plugin::PluginApi;
 use tauri::{AppHandle, Runtime};
 
-use crate::{Error, PathInfo, Result};
+use crate::{BadgeAt, Error, PathInfo, Result};
 
 pub struct PowerToDoIos<R: Runtime>(PhantomData<fn() -> R>);
 
@@ -32,6 +32,16 @@ impl<R: Runtime> PowerToDoIos<R> {
 
     /// Always `Err(Error::Unsupported)` off iOS.
     pub fn authenticate(&self, _url: &str, _callback_scheme: &str) -> Result<String> {
+        Err(Error::Unsupported)
+    }
+
+    /// Always `Err(Error::Unsupported)` off iOS.
+    pub fn set_badge(&self, _count: u32) -> Result<()> {
+        Err(Error::Unsupported)
+    }
+
+    /// Always `Err(Error::Unsupported)` off iOS.
+    pub fn schedule_badges(&self, _items: &[BadgeAt]) -> Result<()> {
         Err(Error::Unsupported)
     }
 }

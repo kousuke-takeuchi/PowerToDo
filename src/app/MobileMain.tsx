@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
+import { usePlatform } from "./platform";
 import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
@@ -131,6 +132,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   // クイック追加の上に重ねるシート (リマインダー、チップの一覧: spec 2026-11-22 §1)
   const [qaPicker, setQaPicker] = useState<"reminder" | InsertKind | null>(null);
   const [permission, setPermission] = useState<NotificationPermission>("granted");
+  // アイコンのバッジ (iPhone だけ): 設定を開くときに端末の設定を読む
+  const isIos = usePlatform().os === "ios";
+  const [iconBadge, setIconBadge] = useState<{ on: boolean; busy: boolean; error: string | null }>({ on: true, busy: false, error: null });
 
   const { summaries, displayName, refreshSummaries, loadDisplayName, counts } = useSummaries(app, today);
 
@@ -220,6 +224,20 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
       .then(setPermission)
       .catch(() => undefined);
   }, [settingsOpen]);
+  useEffect(() => {
+    if (!settingsOpen || !isIos) return;
+    api
+      .iconBadge()
+      .then((on) => setIconBadge((b) => ({ ...b, on })))
+      .catch(() => undefined);
+  }, [settingsOpen, isIos]);
+  const toggleIconBadge = (on: boolean) => {
+    setIconBadge({ on, busy: true, error: null });
+    api
+      .setIconBadge(on)
+      .then(() => setIconBadge({ on, busy: false, error: null }))
+      .catch((e) => setIconBadge({ on: !on, busy: false, error: errorMessage(e) }));
+  };
   const toggleNotifications = (enabled: boolean) => {
     settingsPanes.notifications.onToggle?.(enabled);
     // まだ聞いていないときは、オンにしたところで許可を求める
@@ -928,6 +946,8 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         notifications={{ ...settingsPanes.notifications, permission }}
         onToggleNotifications={toggleNotifications}
         onRequestPermission={requestPermission}
+        iconBadge={isIos ? iconBadge : undefined}
+        onToggleIconBadge={toggleIconBadge}
         general={settingsPanes.general}
         displayName={settingsPanes.account.displayName}
         onDisplayName={settingsPanes.account.onSaveDisplayName}
