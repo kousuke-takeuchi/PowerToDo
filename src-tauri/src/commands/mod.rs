@@ -857,7 +857,7 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
     if store.is_some() {
         return Ok(state_dto(store.as_ref(), None));
     }
-    let loaded = match AppSettings::load(&state.app_data_dir) {
+    let mut loaded = match AppSettings::load(&state.app_data_dir) {
         Ok(s) => s,
         Err(e) => {
             // Treated as a first run; the file is replaced when a folder is chosen.
@@ -865,6 +865,12 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
             AppSettings::default()
         }
     };
+    if loaded.ensure_device_id() {
+        // Kept for the next start; a failure only means a new id next time.
+        if let Err(e) = loaded.save(&state.app_data_dir) {
+            eprintln!("device id not saved: {e}");
+        }
+    }
     let data_dir = loaded.data_dir.clone();
     *state.lock_settings() = loaded;
     if let Some(fixed) = fixed_dir
@@ -880,7 +886,8 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
         return Ok(state_dto(None, None));
     };
     match ProjectStore::open(Paths::new(dir.clone()), now, false) {
-        Ok(opened) => {
+        Ok(mut opened) => {
+            attach_activity(&mut opened, state.lock_settings().device_id.clone());
             *store = Some(opened);
             Ok(state_dto(store.as_ref(), None))
         }
@@ -889,6 +896,15 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
             Some(format!("データフォルダが見つかりません: {}", dir.display())),
         )),
         Err(e) => Err(e),
+    }
+}
+
+/// Makes the store log completions under this device, and imports the completions the
+/// workbooks already hold the first time. A failure is logged and never stops the app.
+fn attach_activity(store: &mut ProjectStore, device: Option<String>) {
+    store.set_activity_device(device);
+    if let Err(e) = store.import_activity_once() {
+        eprintln!("activity import failed: {e}");
     }
 }
 
@@ -962,7 +978,8 @@ pub fn switch_data_dir(state: &AppState, path: &str) -> AppResult<AppStateDto> {
             return Err(e);
         }
     }
-    let opened = ProjectStore::open(Paths::new(dir.clone()), now, true)?;
+    let mut opened = ProjectStore::open(Paths::new(dir.clone()), now, true)?;
+    attach_activity(&mut opened, state.lock_settings().device_id.clone());
     // Only the data folder changes; the sync settings stay (taken under the writers' lock, so a
     // sync settings write cannot slip in between and be undone).
     let _writer = state.sync_rt.lock_settings_write();

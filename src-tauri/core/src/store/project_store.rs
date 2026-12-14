@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 
+use super::activity;
 use super::comments;
 use super::common_book::{COMMON_FILE, CommonBook, Settings, read_common_book, write_common_book};
 use super::external::{Fingerprint, Verdict, fingerprint, verdict};
@@ -92,11 +93,24 @@ pub struct ProjectStore {
     /// Projects (or `"_common"`) whose file changed on disk while they had unsaved edits. Not
     /// written until the user chooses to reload or overwrite.
     held: BTreeSet<String>,
+    /// The device id completions are logged under (`_activity/<device>.jsonl`). `None` records
+    /// nothing (tests and callers that do not take part in the log).
+    activity_device: Option<String>,
+    /// The `done` line this run wrote last for each open task, so a reopening finds it without
+    /// reading the log.
+    last_done: BTreeMap<(String, u32), activity::Entry>,
     clock: Box<dyn Fn() -> NaiveDateTime + Send>,
 }
 
 /// Key of the common workbook in `last_written` / `held` (same as the saver's key).
 const COMMON_KEY: &str = "_common";
+
+/// What one edit completed (the tasks as they are now) and reopened (task Nos.).
+struct Changes {
+    now: NaiveDateTime,
+    completed: Vec<Task>,
+    reopened: Vec<u32>,
+}
 
 /// Values a mutation needs besides the book itself.
 struct Ctx {
@@ -396,6 +410,8 @@ impl ProjectStore {
             last_written: BTreeMap::new(),
             recurring_resets: BTreeMap::new(),
             held: BTreeSet::new(),
+            activity_device: None,
+            last_done: BTreeMap::new(),
             clock: Box::new(clock),
         };
         if !is_new {
@@ -1094,6 +1110,18 @@ impl ProjectStore {
         name: &str,
         f: impl FnOnce(&mut ProjectBook, &Ctx) -> AppResult<R>,
     ) -> AppResult<R> {
+        let (r, changes) = self.mutate_tracked(name, f)?;
+        self.record_activity(name, changes, None, None);
+        Ok(r)
+    }
+
+    /// [`Self::mutate`] without writing the activity log: it returns what the edit completed and
+    /// reopened, for a caller that adds to it (a recurring completion).
+    fn mutate_tracked<R>(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&mut ProjectBook, &Ctx) -> AppResult<R>,
+    ) -> AppResult<(R, Changes)> {
         let ctx = Ctx {
             now: self.now(),
             display_name: self.common.settings.display_name.clone(),
@@ -1105,9 +1133,123 @@ impl ProjectStore {
             Some(LoadedProject::Failed(m)) => return Err(load_failed(name, m)),
             None => return Err(not_found(format!("プロジェクト「{name}」がありません"))),
         };
+        let before: BTreeMap<u32, bool> = book
+            .tasks
+            .iter()
+            .map(|t| (t.no, t.progress == 100))
+            .collect();
         let r = f(book, &ctx)?;
+        let mut completed = Vec::new();
+        let mut reopened = Vec::new();
+        for t in &book.tasks {
+            match (before.get(&t.no), t.progress == 100) {
+                (Some(false), true) => completed.push(t.clone()),
+                (Some(true), false) => reopened.push(t.no),
+                _ => {}
+            }
+        }
         self.touch(name);
-        Ok(r)
+        Ok((
+            r,
+            Changes {
+                now: ctx.now,
+                completed,
+                reopened,
+            },
+        ))
+    }
+
+    /// Writes the log lines of one finished edit. A failure is logged and never fails the edit.
+    fn record_activity(
+        &mut self,
+        project: &str,
+        changes: Changes,
+        recurring: Option<Task>,
+        recurring_undo: Option<u32>,
+    ) {
+        let Changes {
+            now,
+            completed,
+            reopened,
+        } = changes;
+        let Some(device) = self.activity_device.clone() else {
+            return;
+        };
+        let now_ms = now.and_utc().timestamp_millis().max(0) as u64;
+        let mut lines = Vec::new();
+        for t in &completed {
+            let e = activity::done_entry(comments::new_id(now_ms), now, &device, project, t, false);
+            self.last_done
+                .insert((project.to_string(), t.no), e.clone());
+            lines.push(e);
+        }
+        if let Some(t) = &recurring {
+            let e = activity::done_entry(comments::new_id(now_ms), now, &device, project, t, true);
+            self.last_done
+                .insert((project.to_string(), t.no), e.clone());
+            lines.push(e);
+        }
+        // A recurring parent's reset subtasks go back to open, but they were done: no undo.
+        let undone: Vec<u32> = if recurring.is_some() {
+            Vec::new()
+        } else {
+            reopened.into_iter().chain(recurring_undo).collect()
+        };
+        for no in undone {
+            let key = (project.to_string(), no);
+            let of = self
+                .last_done
+                .remove(&key)
+                .or_else(|| self.latest_open_done(project, no));
+            if let Some(of) = of {
+                let id = comments::new_id(now_ms);
+                lines.push(activity::Entry::undo(id, now, &device, &of));
+            }
+        }
+        if let Err(e) = activity::append(&self.paths, &device, &lines) {
+            eprintln!("activity log not written: {e}");
+        }
+    }
+
+    /// The latest `done` line of the task that no `undo` cancels, read from the log.
+    fn latest_open_done(&self, project: &str, no: u32) -> Option<activity::Entry> {
+        let all = activity::read_all(&self.paths).ok()?;
+        let cancelled: BTreeSet<&str> = all
+            .iter()
+            .filter(|e| e.op == activity::Op::Undo)
+            .filter_map(|e| e.of.as_deref())
+            .collect();
+        all.iter()
+            .rev()
+            .find(|e| {
+                e.op == activity::Op::Done
+                    && e.project.as_deref() == Some(project)
+                    && e.no == Some(no)
+                    && !cancelled.contains(e.id.as_str())
+            })
+            .cloned()
+    }
+
+    /// `None` records nothing (the default).
+    pub fn set_activity_device(&mut self, device: Option<String>) {
+        self.activity_device = device;
+    }
+
+    /// The one-time import of the completions the workbooks already hold. `false` when the log
+    /// exists already or there is no device.
+    pub fn import_activity_once(&self) -> AppResult<bool> {
+        let Some(device) = &self.activity_device else {
+            return Ok(false);
+        };
+        let books: Vec<(String, &ProjectBook)> = self
+            .books
+            .iter()
+            .filter_map(|(n, p)| match p {
+                LoadedProject::Ok(b) => Some((n.clone(), b)),
+                LoadedProject::Failed(_) => None,
+            })
+            .collect();
+        activity::import_once(&self.paths, device, &books)
     }
 
     /// Bookkeeping after a change: derived 日数, number high-water mark, dirty flag.
@@ -1352,7 +1494,16 @@ impl ProjectStore {
             Vec::new()
         };
         let mut new_resets: Option<Vec<(u32, Option<NaiveDateTime>)>> = None;
-        self.mutate(project, |book, ctx| {
+        let mut recurring_done: Option<Task> = None;
+        // Undoing a recurring completion changes no progress, so the diff in `mutate` cannot see
+        // it. This run knows it wrote the line when it is a recurring one.
+        let recurring_undo = !done
+            && with_subtasks
+            && self
+                .last_done
+                .get(&key)
+                .is_some_and(|e| e.recurring == Some(true));
+        let (_, changes) = self.mutate_tracked(project, |book, ctx| {
             let idx = find_task(book, no)?;
             if !done {
                 // The undo of a recurring completion: put back the subtasks it reopened.
@@ -1380,6 +1531,7 @@ impl ProjectStore {
             }
             let t = &mut book.tasks[idx];
             if let Some(rrule) = t.rrule.clone() {
+                let before_move = t.clone();
                 let today = ctx.now.date();
                 let base = if recurrence::split(&rrule).from_completed {
                     today
@@ -1403,6 +1555,7 @@ impl ProjectStore {
                             }
                         }
                         new_resets = Some(reset);
+                        recurring_done = Some(before_move);
                         return Ok(());
                     }
                     Ok(None) => t.rrule = None,
@@ -1423,6 +1576,21 @@ impl ProjectStore {
             }
             Ok(())
         })?;
+        let mut changes = changes;
+        if recurring_done.is_some() {
+            // The reset subtasks were done before: reopening them is not an undo.
+            changes.reopened.clear();
+        }
+        if recurring_undo {
+            // Re-completing the reset subtasks does not complete them a second time.
+            changes.completed.clear();
+        }
+        self.record_activity(
+            project,
+            changes,
+            recurring_done,
+            recurring_undo.then_some(no),
+        );
         if done {
             match new_resets.filter(|r| !r.is_empty()) {
                 Some(r) => self.recurring_resets.insert(key, r),
@@ -4476,5 +4644,139 @@ mod tests {
         assert_eq!(nos(&to), vec![1, 2, 3]);
         assert!(has_comments(&e, "B", 2) && has_comments(&e, "B", 3));
         assert!(!has_comments(&e, "A", 1) && !has_comments(&e, "A", 2));
+    }
+    // ---- activity log (completions and reopenings) ----
+
+    fn activity_env() -> Env {
+        let mut e = env();
+        e.store.set_activity_device(Some("dev-a".into()));
+        e
+    }
+
+    fn later(e: &Env) {
+        *e.clock.lock().unwrap() += chrono::Duration::minutes(1);
+    }
+
+    fn log_of(e: &Env) -> Vec<crate::store::activity::Entry> {
+        crate::store::activity::read_all(&Paths::new(e.data())).unwrap()
+    }
+
+    #[test]
+    fn completing_writes_one_done_line() {
+        use crate::store::activity::Op;
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        let all = log_of(&e);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].op, Op::Done);
+        assert_eq!(all[0].project.as_deref(), Some(INBOX));
+        assert_eq!(all[0].no, Some(1));
+        assert_eq!(all[0].device, "dev-a");
+        assert_eq!(all[0].recurring, Some(false));
+    }
+
+    #[test]
+    fn complete_reopen_complete_leaves_one_open_done() {
+        use crate::store::activity::Op;
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        later(&e);
+        e.store.complete_task(INBOX, 1, false).unwrap();
+        later(&e);
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        let all = log_of(&e);
+        let ops: Vec<_> = all.iter().map(|x| x.op).collect();
+        assert_eq!(ops, vec![Op::Done, Op::Undo, Op::Done]);
+        assert_eq!(all[1].of.as_deref(), Some(all[0].id.as_str()));
+    }
+
+    #[test]
+    fn a_reopening_after_restart_finds_the_done_line_in_the_log() {
+        use crate::store::activity::Op;
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        e.store.save(INBOX).unwrap();
+        later(&e);
+        let mut s2 = e.reopen();
+        s2.set_activity_device(Some("dev-a".into()));
+        s2.complete_task(INBOX, 1, false).unwrap();
+        let all = log_of(&e);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].op, Op::Undo);
+        assert_eq!(all[1].of.as_deref(), Some(all[0].id.as_str()));
+    }
+
+    #[test]
+    fn a_patch_to_100_percent_is_a_completion_too() {
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        let patch = TaskPatch {
+            progress: Some(100),
+            ..Default::default()
+        };
+        e.store.update_task(INBOX, 1, patch).unwrap();
+        assert_eq!(log_of(&e).len(), 1);
+    }
+
+    #[test]
+    fn completing_a_parent_records_its_open_subtasks() {
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("親")).unwrap();
+        e.store.add_task(INBOX, child_of("子", 1)).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        assert_eq!(log_of(&e).len(), 2);
+    }
+
+    #[test]
+    fn a_recurring_completion_is_recorded_as_recurring() {
+        let mut e = activity_env();
+        let mut i = input("毎日");
+        i.due = Some(ymd(2026, 10, 14));
+        i.rrule = Some("FREQ=DAILY".into());
+        e.store.add_task(INBOX, i).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        let all = log_of(&e);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].recurring, Some(true));
+        // The due date it was judged against is the one before it moved on.
+        assert_eq!(all[0].due, Some(ymd(2026, 10, 14)));
+        assert_eq!(all[0].on_time, Some(true));
+    }
+
+    #[test]
+    fn undoing_a_recurring_completion_in_the_same_run_records_an_undo() {
+        use crate::store::activity::Op;
+        let mut e = activity_env();
+        let mut i = input("毎日");
+        i.due = Some(ymd(2026, 10, 14));
+        i.rrule = Some("FREQ=DAILY".into());
+        e.store.add_task(INBOX, i).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        later(&e);
+        e.store.complete_task_with(INBOX, 1, false, true).unwrap();
+        let ops: Vec<_> = log_of(&e).iter().map(|x| x.op).collect();
+        assert_eq!(ops, vec![Op::Done, Op::Undo]);
+    }
+
+    #[test]
+    fn without_a_device_nothing_is_recorded() {
+        let mut e = env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        assert!(log_of(&e).is_empty());
+    }
+
+    #[test]
+    fn importing_twice_imports_once() {
+        let mut e = env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        e.store.set_activity_device(Some("dev-a".into()));
+        assert!(e.store.import_activity_once().unwrap());
+        assert!(!e.store.import_activity_once().unwrap());
+        assert_eq!(log_of(&e).len(), 1);
     }
 }
