@@ -76,8 +76,9 @@ mod ios {
     /// not been asked yet, asks. Does nothing when the plan is what the OS already has.
     pub fn update(app: &AppHandle) {
         let state = app.state::<AppState>();
-        // Asked outside `LAST` (the prompt waits for the user).
-        if state.icon_badge() {
+        // Asked outside `LAST` (the prompt waits for the user), and only once a data folder is open: before that
+        // there is nothing to count, and the prompt would appear on the setup screens.
+        if state.icon_badge() && state.reminder_inputs().is_some() {
             let notification = app.notification();
             if matches!(
                 notification.permission_state(),
