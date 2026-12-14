@@ -26,8 +26,9 @@ use super::base::BaseStore;
 use super::merge::{Merged, merge_files};
 use super::state::{BackendKind, FileRecord, SyncState};
 use super::{
-    ATTACHMENT_KEY_PREFIX, Action, COMMENT_KEY_PREFIX, DOC_KEY_PREFIX, LocalFile, PlanMode, Side, conflict_name,
-    decide, fold, is_attachment_key, is_comment_key, is_doc_key, is_sync_target, plan, sha256_hex,
+    ACTIVITY_KEY_PREFIX, ATTACHMENT_KEY_PREFIX, Action, COMMENT_KEY_PREFIX, DOC_KEY_PREFIX,
+    LocalFile, PlanMode, Side, conflict_name, decide, fold, is_activity_key, is_activity_leaf,
+    is_attachment_key, is_comment_key, is_doc_key, is_sync_target, plan, sha256_hex,
 };
 use crate::error::AppError;
 use crate::store::common_book::COMMON_FILE;
@@ -68,6 +69,7 @@ fn versions(files: &[RemoteFile]) -> BTreeMap<String, String> {
         .filter(|f| {
             is_sync_target(&f.name)
                 || is_comment_key(&f.name)
+                || is_activity_key(&f.name)
                 || is_doc_key(&f.name)
                 || is_attachment_key(&f.name)
         })
@@ -79,6 +81,15 @@ fn versions(files: &[RemoteFile]) -> BTreeMap<String, String> {
 fn with_comments(mut files: Vec<RemoteFile>, comments: &[RemoteFile]) -> Vec<RemoteFile> {
     files.extend(comments.iter().map(|f| RemoteFile {
         name: format!("{COMMENT_KEY_PREFIX}{}", f.name),
+        ..f.clone()
+    }));
+    files
+}
+
+/// `files` plus the log files, named `_activity/<leaf>` as their records are.
+fn with_activity(mut files: Vec<RemoteFile>, log: &[RemoteFile]) -> Vec<RemoteFile> {
+    files.extend(log.iter().map(|f| RemoteFile {
+        name: format!("{ACTIVITY_KEY_PREFIX}{}", f.name),
         ..f.clone()
     }));
     files
@@ -111,6 +122,7 @@ pub fn remote_fingerprint(files: &[RemoteFile]) -> String {
         .filter(|f| {
             is_sync_target(&f.name)
                 || is_comment_key(&f.name)
+                || is_activity_key(&f.name)
                 || is_doc_key(&f.name)
                 || is_attachment_key(&f.name)
         })
@@ -247,6 +259,8 @@ pub trait SyncHost: Send + Sync {
 
     /// Comment files (leaf names) a run wrote here: the screens showing them read them again.
     fn comments_changed(&self, _files: &[String]) {}
+    /// Log files (leaf names) a run wrote here: the numbers computed from them are read again.
+    fn activity_changed(&self, _files: &[String]) {}
     /// Document files (leaf names) a run wrote here: the screens showing them read them again.
     fn docs_changed(&self, _files: &[String]) {}
     /// Blobs (leaf names) a run wrote here: a record that waited for its file can show it now.
@@ -295,6 +309,8 @@ pub struct SyncReport {
     pub merged: Vec<String>,
     /// Comment files (leaf names) this run uploaded, downloaded, merged or archived (spec ① §3.4).
     pub comments: Vec<String>,
+    /// Completion log files (leaf names) this run uploaded, downloaded or merged.
+    pub activity: Vec<String>,
     /// Document files (leaf names) this run uploaded, downloaded, kept both versions of or archived.
     pub docs: Vec<String>,
     /// Attachment blobs (leaf names) this run copied to the target or from it (spec attachments §7).
@@ -972,6 +988,10 @@ impl SyncEngine {
                     Ok(c) => with_comments(files, c.as_deref().unwrap_or_default()),
                     Err(_) => files,
                 };
+                let files = match backend.list_activity().await {
+                    Ok(l) => with_activity(files, l.as_deref().unwrap_or_default()),
+                    Err(_) => files,
+                };
                 let files = match backend.list_docs().await {
                     Ok(d) => with_docs(files, d.as_deref().unwrap_or_default()),
                     Err(_) => files,
@@ -1159,6 +1179,15 @@ impl SyncEngine {
                 None
             }
         };
+        let remote_activity = match target.backend.list_activity().await {
+            Ok(l) => Some(l),
+            Err(e) => {
+                report
+                    .failed
+                    .push((activity_dir_label(), failure_text(&activity_dir_label(), e)));
+                None
+            }
+        };
         let remote_docs = match target.backend.list_docs().await {
             Ok(d) => Some(d),
             Err(e) => {
@@ -1181,6 +1210,10 @@ impl SyncEngine {
         let seen = match &remote_comments {
             Some(c) => with_comments(remote.clone(), c.as_deref().unwrap_or_default()),
             None => remote.clone(),
+        };
+        let seen = match &remote_activity {
+            Some(l) => with_activity(seen, l.as_deref().unwrap_or_default()),
+            None => seen,
         };
         let seen = match &remote_docs {
             Some(d) => with_docs(seen, d.as_deref().unwrap_or_default()),
@@ -1229,6 +1262,7 @@ impl SyncEngine {
         report.skipped = skip.iter().filter(|n| is_sync_target(n)).cloned().collect();
         let records = state.files.clone();
         let comments_dir = data_dir.join(crate::store::comments::DIR);
+        let activity_dir = data_dir.join(crate::store::activity::ACTIVITY_DIR);
         let docs_dir = data_dir.join(crate::store::docs::DIR);
         let attachments_dir = data_dir.join(crate::store::attachments::DIR);
         let mut run = Run {
@@ -1303,6 +1337,28 @@ impl SyncEngine {
             }
         }
 
+        // (6b2) The completion log, right after the comments.
+        if let Some(ra) = remote_activity {
+            match self
+                .sync_activity(
+                    host,
+                    &target.backend,
+                    &activity_dir,
+                    &mut state,
+                    &mut report,
+                    ra,
+                    is_retry,
+                )
+                .await
+            {
+                Ok(()) => {}
+                Err(e) => {
+                    report.outcome = self.backend_failed(host, generation, target.kind, &e);
+                    return report;
+                }
+            }
+        }
+
         // (6c) The project documents, after the comments.
         if let Some(rd) = remote_docs {
             match self
@@ -1334,11 +1390,12 @@ impl SyncEngine {
                 .chain(report.left_over())
                 .map(|n| fold(n))
                 .collect();
-            state
-                .files
-                .retain(|name, _| {
-                    is_comment_key(name) || is_doc_key(name) || keep.contains(&fold(name))
-                });
+            state.files.retain(|name, _| {
+                is_comment_key(name)
+                    || is_activity_key(name)
+                    || is_doc_key(name)
+                    || keep.contains(&fold(name))
+            });
         }
         let now = self.now();
         state.last_sync = Some(now);
@@ -1357,14 +1414,17 @@ impl SyncEngine {
             || !report.archived_remote.is_empty()
             || !report.conflicts.is_empty()
             || !report.comments.is_empty()
+            || !report.activity.is_empty()
             || !report.docs.is_empty()
             || !report.attachments.is_empty())
             && let Ok(files) = target.backend.list().await
             && let Ok(comment_files) = target.backend.list_comments().await
+            && let Ok(activity_files) = target.backend.list_activity().await
             && let Ok(doc_files) = target.backend.list_docs().await
             && let Ok(blobs) = target.backend.list_attachments().await
         {
             let files = with_comments(files, comment_files.as_deref().unwrap_or_default());
+            let files = with_activity(files, activity_files.as_deref().unwrap_or_default());
             let files = with_docs(files, doc_files.as_deref().unwrap_or_default());
             let files = with_attachments(files, &blobs);
             let blob_keys: Vec<String> = report
@@ -1377,6 +1437,11 @@ impl SyncEngine {
                 .iter()
                 .map(|n| format!("{COMMENT_KEY_PREFIX}{n}"))
                 .collect();
+            let activity_keys: Vec<String> = report
+                .activity
+                .iter()
+                .map(|n| format!("{ACTIVITY_KEY_PREFIX}{n}"))
+                .collect();
             let doc_keys: Vec<String> = report
                 .docs
                 .iter()
@@ -1388,6 +1453,7 @@ impl SyncEngine {
                 .chain(&report.merged)
                 .chain(&report.archived_remote)
                 .chain(&comment_keys)
+                .chain(&activity_keys)
                 .chain(&doc_keys)
                 .chain(&blob_keys)
                 .map(String::as_str)
@@ -1470,6 +1536,11 @@ fn is_busy(store: &ProjectStore, saving: &BTreeSet<String>, key: &str) -> bool {
     dirty || store.is_held(key) || saving.contains(key)
 }
 
+/// How the completion log folder is named in messages.
+fn activity_dir_label() -> String {
+    format!("{}/", crate::store::activity::ACTIVITY_DIR)
+}
+
 /// How the comments folder is named in messages.
 fn comments_dir_label() -> String {
     format!("{}/", crate::store::comments::DIR)
@@ -1504,6 +1575,41 @@ fn list_attachment_names(dir: &Path) -> std::io::Result<BTreeSet<String>> {
         }
     }
     Ok(names)
+}
+
+/// The log files in `dir` (`_activity/`), leaf names; a missing folder has none. Unreadable
+/// files are left out (they come back next time).
+fn list_activity_files(dir: &Path) -> std::io::Result<Vec<LocalFile>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !is_activity_leaf(&name) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if let Ok((bytes, mtime)) = std::fs::read(&path).and_then(|b| Ok((b, meta.modified()?))) {
+            files.push(LocalFile {
+                name,
+                hash: sha256_hex(&bytes),
+                modified: DateTime::<Local>::from(mtime).naive_local(),
+            });
+        }
+    }
+    Ok(files)
 }
 
 /// The comment files in `dir` (`_comments/`), leaf names; a missing folder has none. Unreadable
@@ -1799,7 +1905,7 @@ impl SyncEngine {
                     Action::Download(_) => {
                         let r = r.expect("a download has a remote file");
                         let bytes = backend.download(r).await?;
-                        write_comments(host, &path, &bytes)
+                        write_merged_lines(host, &path, &bytes)
                             .map_err(|e| BackendError::Other(e.to_string()))?;
                         put_record(state, key(&name), r, sha256_hex(&bytes));
                         Ok(Some(true))
@@ -1818,7 +1924,7 @@ impl SyncEngine {
                         let f = backend
                             .upload_comment(&name, Some(r), merged.clone())
                             .await?;
-                        write_comments(host, &path, &merged)
+                        write_merged_lines(host, &path, &merged)
                             .map_err(|e| BackendError::Other(e.to_string()))?;
                         put_record(state, key(&name), &f, hash);
                         Ok(Some(true))
@@ -1883,6 +1989,143 @@ impl SyncEngine {
 }
 
 impl SyncEngine {
+    /// The completion log pass: like [`Self::sync_comments`], without the project gate. Files are
+    /// merged as text by line id (a line this version cannot read is kept as written) and written
+    /// to both sides. The log is never archived: a file gone from one side is copied again from the
+    /// other. Records live in `state` under `_activity/<leaf>`. A file that fails is reported and
+    /// left for the next run; refused credentials or no network stop the run.
+    ///
+    /// `remote` is `None` when the target has no `_activity` folder; then the records are dropped
+    /// and the local files go up again.
+    #[allow(clippy::too_many_arguments)]
+    async fn sync_activity(
+        &self,
+        host: &dyn SyncHost,
+        backend: &Arc<dyn StorageBackend>,
+        dir: &Path,
+        state: &mut SyncState,
+        report: &mut SyncReport,
+        remote: Option<Vec<RemoteFile>>,
+        is_retry: bool,
+    ) -> Result<(), BackendError> {
+        if remote.is_none() || !dir.is_dir() {
+            state.files.retain(|k, _| !is_activity_key(k));
+        }
+        let remote = remote.unwrap_or_default();
+        let local = match list_activity_files(dir) {
+            Ok(l) => l,
+            Err(e) => {
+                report
+                    .failed
+                    .push((activity_dir_label(), failure_text(&activity_dir_label(), e)));
+                return Ok(());
+            }
+        };
+        let key = |leaf: &str| format!("{ACTIVITY_KEY_PREFIX}{leaf}");
+        let locals: BTreeMap<String, &LocalFile> =
+            local.iter().map(|f| (f.name.clone(), f)).collect();
+        let remotes: BTreeMap<String, &RemoteFile> =
+            remote.iter().map(|f| (f.name.clone(), f)).collect();
+        let mut names: BTreeSet<String> = locals.keys().chain(remotes.keys()).cloned().collect();
+        names.extend(
+            state
+                .files
+                .keys()
+                .filter_map(|k| k.strip_prefix(ACTIVITY_KEY_PREFIX).map(str::to_string)),
+        );
+        let mut changed = Vec::new();
+        for name in names {
+            let l = locals.get(&name).copied();
+            let r = remotes.get(&name).copied();
+            let record = state.files.get(&key(&name)).cloned();
+            let Some(action) = decide(&name, l, r, record.as_ref(), false) else {
+                // Gone from both sides: the record means nothing any more.
+                if l.is_none() && r.is_none() {
+                    state.files.remove(&key(&name));
+                }
+                continue;
+            };
+            let path = dir.join(&name);
+            // Ok(Some(local_changed)) for a change, Ok(None) for nothing to report.
+            let result: Result<Option<bool>, BackendError> = async {
+                match action {
+                    // A file gone from the target is put there again (never archived locally).
+                    Action::Upload(_) | Action::ArchiveLocal(_) => {
+                        let bytes =
+                            std::fs::read(&path).map_err(|e| BackendError::Other(e.to_string()))?;
+                        let hash = sha256_hex(&bytes);
+                        let f = backend.upload_activity(&name, r, bytes).await?;
+                        put_record(state, key(&name), &f, hash);
+                        Ok(Some(false))
+                    }
+                    // A file gone locally is copied down again (never archived on the target).
+                    Action::Download(_) | Action::ArchiveRemote(_) => {
+                        let r = r.expect("a download has a remote file");
+                        let bytes = backend.download(r).await?;
+                        write_merged_lines(host, &path, &bytes)
+                            .map_err(|e| BackendError::Other(e.to_string()))?;
+                        put_record(state, key(&name), r, sha256_hex(&bytes));
+                        Ok(Some(true))
+                    }
+                    Action::Conflict { .. } => {
+                        let r = r.expect("a conflict has a remote file");
+                        let theirs = backend.download(r).await?;
+                        let ours =
+                            std::fs::read(&path).map_err(|e| BackendError::Other(e.to_string()))?;
+                        let merged = crate::store::comments::merge(
+                            &String::from_utf8_lossy(&ours),
+                            &String::from_utf8_lossy(&theirs),
+                        )
+                        .into_bytes();
+                        let hash = sha256_hex(&merged);
+                        let f = backend
+                            .upload_activity(&name, Some(r), merged.clone())
+                            .await?;
+                        write_merged_lines(host, &path, &merged)
+                            .map_err(|e| BackendError::Other(e.to_string()))?;
+                        put_record(state, key(&name), &f, hash);
+                        Ok(Some(true))
+                    }
+                    Action::Record(_) => {
+                        // Both sides hold the same content: only the record is written (not a change).
+                        if let (Some(l), Some(r)) = (l, r) {
+                            put_record(state, key(&name), r, l.hash.clone());
+                        }
+                        Ok(None)
+                    }
+                    _ => Ok(None),
+                }
+            }
+            .await;
+            match result {
+                Ok(None) => {}
+                Ok(Some(local_changed)) => {
+                    report.activity.push(name.clone());
+                    if local_changed {
+                        changed.push(name);
+                    }
+                }
+                // Like a workbook: retried once at once, then left to the schedule.
+                Err(BackendError::Precondition) if !is_retry => {
+                    report.deferred.push(name);
+                    report.rerun = true;
+                }
+                Err(BackendError::Precondition) => {
+                    let m = format!(
+                        "「{name}」は同期先でも更新され続けているため同期できませんでした (次の同期でもう一度試します)"
+                    );
+                    report.failed.push((name, m));
+                }
+                Err(e @ (BackendError::Auth | BackendError::Offline(_))) => return Err(e),
+                Err(e) => report.failed.push((name.clone(), failure_text(&name, e))),
+            }
+        }
+        if !changed.is_empty() {
+            host.activity_changed(&changed);
+        }
+        Ok(())
+    }
+
     /// The documents pass: each `_docs/<project>.<id>.md` is decided like a workbook (`decide`),
     /// but a change on both sides keeps both versions: the one updated later keeps the name, the
     /// other becomes a new document (a conflict copy) that the next run uploads. Nothing goes
@@ -2141,10 +2384,10 @@ impl SyncEngine {
     }
 }
 
-/// Writes a comment file from the remote side, under the store lock (the app appends under it
+/// Writes a comment or log file from the remote side, under the store lock (the app appends under it
 /// too): what is on disk now is merged in, so a comment written while the run was away is kept.
 /// The record keeps the remote content's hash, so a kept local line is uploaded next run.
-fn write_comments(
+fn write_merged_lines(
     host: &dyn SyncHost,
     path: &Path,
     incoming: &[u8],
@@ -2232,12 +2475,13 @@ fn drop_gone_records(
         .chain(skip.iter().map(|n| fold(n)))
         .collect();
     let before = state.files.len();
-    // Comment and document records belong to their passes, which drop their own.
-    state
-        .files
-        .retain(|name, _| {
-            is_comment_key(name) || is_doc_key(name) || present.contains(&fold(name))
-        });
+    // Comment, activity and document records belong to their passes, which drop their own.
+    state.files.retain(|name, _| {
+        is_comment_key(name)
+            || is_activity_key(name)
+            || is_doc_key(name)
+            || present.contains(&fold(name))
+    });
     state.files.len() != before
 }
 
@@ -3102,6 +3346,7 @@ mod tests {
             && r.clashes.is_empty()
             && r.merged.is_empty()
             && r.comments.is_empty()
+            && r.activity.is_empty()
             && r.docs.is_empty()
             && r.attachments.is_empty()
     }
@@ -3399,6 +3644,121 @@ mod tests {
         assert_eq!(said(&b, "仕事", 2), ["yy"]);
     }
 
+    // ---- the activity log (`_activity/`) ----
+
+    fn log_line(id: &str) -> String {
+        format!(r#"{{"id":"{id}","op":"done","at":"2026-10-25T21:00:00","device":"d"}}"#)
+    }
+
+    fn put_log(pc: &Pc, leaf: &str, lines: &[String]) {
+        let dir = pc.data.join(crate::store::activity::ACTIVITY_DIR);
+        fs::create_dir_all(&dir).unwrap();
+        let mut text = lines.join("\n");
+        text.push('\n');
+        fs::write(dir.join(leaf), text).unwrap();
+    }
+
+    fn log_of(pc: &Pc, leaf: &str) -> Vec<String> {
+        let path = pc
+            .data
+            .join(crate::store::activity::ACTIVITY_DIR)
+            .join(leaf);
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn activity_on_both_pcs_is_merged_without_duplicates() {
+        let remote = backend();
+        let (a, b) = two_pcs(&remote).await;
+        put_log(&a, "dev-a.jsonl", &[log_line("a1")]);
+        put_log(&a, "import.jsonl", &[log_line("i1"), log_line("i2")]);
+        put_log(&b, "dev-b.jsonl", &[log_line("b1")]);
+        put_log(&b, "import.jsonl", &[log_line("i2"), log_line("i3")]);
+        let r = a.sync().await;
+        assert_eq!(
+            sorted(r.activity.clone()),
+            names(&["dev-a.jsonl", "import.jsonl"]),
+            "{r:?}"
+        );
+        b.sync().await;
+        a.sync().await;
+        let all = [log_line("i1"), log_line("i2"), log_line("i3")];
+        for pc in [&a, &b] {
+            assert_eq!(log_of(pc, "dev-a.jsonl"), [log_line("a1")]);
+            assert_eq!(log_of(pc, "dev-b.jsonl"), [log_line("b1")]);
+            assert_eq!(log_of(pc, "import.jsonl"), all);
+        }
+        assert!(b.events().iter().all(|e| !matches!(e, Event::Conflict(..))));
+        assert!(idle(&a.sync().await) && idle(&b.sync().await));
+    }
+
+    /// A line of a later version (unknown `op`, unknown key) is merged as text and kept as written.
+    #[tokio::test]
+    async fn an_activity_line_of_a_later_version_survives_the_merge() {
+        let remote = backend();
+        let (a, b) = two_pcs(&remote).await;
+        let future =
+            r#"{"id":"f1","op":"pause","at":"2026-10-25T21:00:00","device":"d","zzz":{"k":[1,2]}}"#;
+        put_log(&a, "import.jsonl", &[log_line("i1"), future.to_string()]);
+        put_log(&b, "import.jsonl", &[log_line("i2")]);
+        a.sync().await;
+        b.sync().await;
+        a.sync().await;
+        for pc in [&a, &b] {
+            let got = log_of(pc, "import.jsonl");
+            assert_eq!(got.len(), 3, "{got:?}");
+            assert!(got.iter().any(|l| l == future), "{got:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wiped_remote_activity_folder_is_filled_again() {
+        let remote = backend();
+        let (a, b) = two_pcs(&remote).await;
+        put_log(&a, "dev-a.jsonl", &[log_line("a1")]);
+        put_log(&a, "import.jsonl", &[log_line("i1")]);
+        a.sync().await;
+        b.sync().await;
+        remote.wipe_activity();
+        let r = a.sync().await;
+        assert_eq!(r.outcome, RunOutcome::Done, "{r:?}");
+        assert_eq!(remote.list_activity().await.unwrap().unwrap().len(), 2);
+        assert_eq!(log_of(&a, "dev-a.jsonl"), [log_line("a1")]);
+        assert!(remote.archived().is_empty());
+        b.sync().await;
+        assert_eq!(log_of(&b, "import.jsonl"), [log_line("i1")]);
+    }
+
+    #[tokio::test]
+    async fn an_activity_file_missing_on_one_side_is_never_archived() {
+        let remote = backend();
+        let (a, _b) = two_pcs(&remote).await;
+        put_log(&a, "dev-a.jsonl", &[log_line("a1")]);
+        put_log(&a, "import.jsonl", &[log_line("i1")]);
+        a.sync().await;
+        // Gone locally: copied down again.
+        let path = a.data.join("_activity/dev-a.jsonl");
+        fs::remove_file(&path).unwrap();
+        let r = a.sync().await;
+        assert_eq!(r.activity, ["dev-a.jsonl"], "{r:?}");
+        assert_eq!(log_of(&a, "dev-a.jsonl"), [log_line("a1")]);
+        // Gone on the target (the folder stays, so it is not a wipe): copied up again.
+        remote.empty_activity();
+        let r = a.sync().await;
+        assert_eq!(
+            sorted(r.activity.clone()),
+            names(&["dev-a.jsonl", "import.jsonl"]),
+            "{r:?}"
+        );
+        assert_eq!(remote.list_activity().await.unwrap().unwrap().len(), 2);
+        assert!(remote.archived().is_empty(), "{:?}", remote.archived());
+        assert!(a.data.join("_activity/import.jsonl").is_file());
+    }
+
     #[tokio::test]
     async fn remote_check_sees_a_new_comment() {
         let remote = backend();
@@ -3436,7 +3796,9 @@ mod tests {
 
     fn save_doc(pc: &Pc, project: &str, id: &str, body: &str, when: &str) {
         let paths = Paths::new(&pc.data);
-        let base = crate::store::docs::read(&paths, project, id).unwrap().updated;
+        let base = crate::store::docs::read(&paths, project, id)
+            .unwrap()
+            .updated;
         let edit = crate::store::docs::Edit {
             body: Some(body.into()),
             ..Default::default()
@@ -3484,7 +3846,10 @@ mod tests {
         save_doc(&b, "仕事", &id, "B の変更", "2026-10-25T10:40:00+09:00");
         a.sync().await;
         let r = b.sync().await;
-        assert!(r.rerun, "the conflict copy is uploaded by the next run: {r:?}");
+        assert!(
+            r.rerun,
+            "the conflict copy is uploaded by the next run: {r:?}"
+        );
         assert!(r.failed.is_empty(), "{r:?}");
         // B's edit is newer, so it keeps the name; A's becomes a second document.
         let ids = doc_ids(&b, "仕事");
