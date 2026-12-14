@@ -32,3 +32,16 @@ export function dragKey(e: { key: string; code?: string; metaKey: boolean; ctrlK
   }
   return null;
 }
+
+type ModKey = { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
+
+/** ⌘R / Ctrl-R: sync now (spec 2026-12-14 §1). */
+export function isSyncKey(e: ModKey): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r";
+}
+
+/** Keys that would reload the WebView and lose unsaved edits. */
+export function isReloadKey(e: ModKey): boolean {
+  if (e.key === "F5") return true;
+  return (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "r";
+}

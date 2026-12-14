@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dragKey, metaRowAction } from "./keys.ts";
+import { dragKey, isReloadKey, isSyncKey, metaRowAction } from "./keys.ts";
 
 const k = (key: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
   key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods,
@@ -33,4 +33,19 @@ test("drag_key_maps_alt_arrows_and_ctrl_brackets", () => {
   assert.equal(dragKey(e("]", { ctrlKey: true, altKey: true })), null);
   assert.equal(dragKey(e("]", { metaKey: true })), null);
   assert.equal(dragKey(e("a", { altKey: true })), null);
+});
+
+test("isSyncKey: Cmd-R and Ctrl-R only, either case", () => {
+  assert.equal(isSyncKey(k("r", { metaKey: true })), true);
+  assert.equal(isSyncKey(k("R", { ctrlKey: true })), true);
+  assert.equal(isSyncKey(k("r")), false);
+  assert.equal(isSyncKey(k("r", { metaKey: true, shiftKey: true })), false);
+  assert.equal(isSyncKey(k("r", { metaKey: true, altKey: true })), false);
+});
+
+test("isReloadKey: F5, Cmd/Ctrl-R, Cmd/Ctrl-Shift-R", () => {
+  assert.equal(isReloadKey(k("F5")), true);
+  assert.equal(isReloadKey(k("r", { metaKey: true })), true);
+  assert.equal(isReloadKey(k("R", { ctrlKey: true, shiftKey: true })), true);
+  assert.equal(isReloadKey(k("r")), false);
 });
