@@ -21,6 +21,8 @@ pub enum TokenKind {
     Time,
     Recurrence,
     Priority,
+    Weight,
+    Estimate,
     Project,
     Label,
 }
@@ -36,6 +38,10 @@ pub struct QuickAddResult {
     /// decides the first due date.
     pub rrule: Option<String>,
     pub priority: Option<Priority>,
+    /// Weight 1..=5 from `w1`-`w5`.
+    pub weight: Option<u8>,
+    /// Estimate in minutes from `~30m` / `for 1h30m`.
+    pub estimate_minutes: Option<u32>,
     pub project: Option<String>,
     pub labels: Vec<String>,
     pub spans: Vec<Span>,
@@ -97,6 +103,48 @@ fn parse_priority(word: &str) -> Option<Priority> {
     }
     let n = digit.to_digit(10).filter(|_| digit.is_ascii_digit())?;
     Priority::try_from(n as u8).ok()
+}
+
+fn parse_weight(word: &str) -> Option<u8> {
+    let mut chars = word.chars();
+    let (w, digit, rest) = (chars.next()?, chars.next()?, chars.next());
+    if !w.eq_ignore_ascii_case(&'w') || rest.is_some() {
+        return None;
+    }
+    matches!(digit, '1'..='5').then(|| digit as u8 - b'0')
+}
+
+/// `<h>h`, `<m>m` or `<h>h<m>m` (ASCII digits, any case) as minutes, 1..=1440.
+pub fn parse_duration(s: &str) -> Option<u32> {
+    let s = s.to_ascii_lowercase();
+    let (hours, rest) = match s.split_once('h') {
+        Some((h, rest)) => (Some(h), rest),
+        None => (None, s.as_str()),
+    };
+    let minutes = if rest.is_empty() {
+        None
+    } else {
+        Some(rest.strip_suffix('m')?)
+    };
+    if hours.is_none() && minutes.is_none() {
+        return None;
+    }
+    let num = |d: &str| -> Option<u32> {
+        if d.is_empty() || d.len() > 5 || !d.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        d.parse().ok()
+    };
+    let h = match hours {
+        Some(h) => num(h)?,
+        None => 0,
+    };
+    let m = match minutes {
+        Some(m) => num(m)?,
+        None => 0,
+    };
+    let total = h * 60 + m;
+    (1..=1440).contains(&total).then_some(total)
 }
 
 /// A date at `tokens[i]` (or the two-word English form `next <day|week>`).
@@ -179,6 +227,8 @@ pub fn parse(
         due_time: None,
         rrule: None,
         priority: None,
+        weight: None,
+        estimate_minutes: None,
         project: None,
         labels: Vec::new(),
         spans: Vec::new(),
@@ -221,6 +271,20 @@ pub fn parse(
             // A time may follow (ゴミ出し 毎週火曜 8:00).
             after_date = true;
             i += used;
+            continue;
+        } else if let Some(w) = parse_weight(&tok.text) {
+            result.weight = Some(w);
+            result.spans.push(span(tok.end, TokenKind::Weight));
+        } else if let Some(m) = tok.text.strip_prefix('~').and_then(parse_duration) {
+            result.estimate_minutes = Some(m);
+            result.spans.push(span(tok.end, TokenKind::Estimate));
+        } else if tok.text.eq_ignore_ascii_case("for")
+            && let Some(next) = tokens.get(i + 1)
+            && let Some(m) = parse_duration(&next.text)
+        {
+            result.estimate_minutes = Some(m);
+            result.spans.push(span(next.end, TokenKind::Estimate));
+            i += 2;
             continue;
         } else if let Some(p) = parse_priority(&tok.text) {
             result.priority = Some(p);
@@ -598,5 +662,40 @@ mod tests {
         let r = run("#every @every x");
         assert_eq!(r.rrule, None);
         assert_eq!(r.labels, strs(&["every"]));
+    }
+
+    #[test]
+    fn weight_word() {
+        let r = run("資料 w3");
+        assert_eq!((r.title.as_str(), r.weight), ("資料", Some(3)));
+        assert_eq!(r.spans, vec![sp(3, 5, TokenKind::Weight)]);
+        assert_eq!(run("W5 x").weight, Some(5));
+        assert_eq!(run("w6 x").weight, None);
+        assert_eq!(run("w0 x").title, "w0 x");
+    }
+
+    #[test]
+    fn estimate_words() {
+        assert_eq!(run("x ~30m").estimate_minutes, Some(30));
+        assert_eq!(run("x ~1h30m").estimate_minutes, Some(90));
+        assert_eq!(run("x for 1h15m").estimate_minutes, Some(75));
+        let r = run("x for 10m");
+        assert_eq!(r.title, "x");
+        assert_eq!(r.spans, vec![sp(2, 9, TokenKind::Estimate)]);
+        // "for" without a duration stays in the title
+        assert_eq!(run("for you").title, "for you");
+        // over 24 h is not an estimate
+        assert_eq!(run("x ~25h").estimate_minutes, None);
+    }
+
+    #[test]
+    fn parse_duration_forms() {
+        assert_eq!(parse_duration("90"), None); // bare numbers need a unit in quick add
+        assert_eq!(parse_duration("90m"), Some(90));
+        assert_eq!(parse_duration("2h"), Some(120));
+        assert_eq!(parse_duration("1h5m"), Some(65));
+        assert_eq!(parse_duration("0m"), None);
+        assert_eq!(parse_duration("1440m"), Some(1440));
+        assert_eq!(parse_duration("1441m"), None);
     }
 }

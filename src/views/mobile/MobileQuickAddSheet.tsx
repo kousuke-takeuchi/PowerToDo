@@ -55,7 +55,7 @@ function Chip({ label, onClick, color = "var(--color-text-secondary)", pressed, 
   );
 }
 
-const tokenColor = { date: "var(--color-success)", priority: "var(--color-priority-1)", project: "var(--color-priority-3)", label: "var(--color-text-secondary)" } as const;
+const tokenColor = { date: "var(--color-success)", priority: "var(--color-priority-1)", weight: "var(--color-priority-1)", estimate: "var(--color-priority-1)", project: "var(--color-priority-3)", label: "var(--color-text-secondary)" } as const;
 
 function ToolbarIcon({
   icon: Icon,
