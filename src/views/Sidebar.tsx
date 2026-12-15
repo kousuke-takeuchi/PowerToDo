@@ -1,6 +1,6 @@
 import type React from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Bell, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Inbox, LayoutGrid, PanelLeftClose, Plus, Search } from "lucide-react";
+import { Bell, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Inbox, LayoutGrid, PanelLeftClose, Plus, Search, Trophy } from "lucide-react";
 import { DragCtx } from "../app/drag/DragContext";
 import { isImeKey } from "../app/keys";
 import { useEscLayer } from "../app/layers";
@@ -35,6 +35,8 @@ export type SidebarProps = {
   onAddTask?: () => void;
   /** 「検索」をクリックしたとき。 */
   onSearch?: () => void;
+  /** 「生産性」をクリックしたとき (渡したときだけ項目が出る)。 */
+  onProductivity?: () => void;
   /** アカウント (アバター + 名前) をクリックしたとき。設定ダイアログを開き直す Story が渡す。 */
   onOpenSettings?: () => void;
   /** 渡すとマイプロジェクトの「+」が名前入力欄を開き、Enter でこれを呼ぶ (Esc で閉じる)。 */
@@ -71,6 +73,7 @@ export function Sidebar({
   onNavigate,
   onAddTask,
   onSearch,
+  onProductivity,
   onOpenSettings,
   onCreateProject,
   onClose,
@@ -187,6 +190,7 @@ export function Sidebar({
       </button>
 
       <nav aria-label="ナビゲーション" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {onProductivity && <SidebarItem icon={Trophy} label="生産性" onClick={onProductivity} />}
         <SidebarItem icon={Search} label="検索" onClick={onSearch} />
         <div data-drop-project={inboxName}>
           <SidebarItem

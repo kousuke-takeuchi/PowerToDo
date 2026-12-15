@@ -83,7 +83,7 @@ OpenDesign の画面 (`design/opendesign/screens/<No>.html`) で画面ごとの�
 | D-16 | D-16 ドキュメント (Views/Docs: 一覧と本文、空、セクションで絞る) | (Storybook のみ) | 1440x900 | 6 |
 | D-17 | D-17 カレンダー (Views/Calendar: 月、日を選んだ、予定なし、セクションで絞る) | (Storybook のみ) | 1440x900 | 6 |
 | D-18 | D-18 ガント (Views/Gantt: 日、週、月、セクションで絞る、予定なし、完了を隠す) | (Storybook のみ) | 1440x980 | 6 |
-| D-19 | D-19 生産性 | (OpenDesign) | 1440x900 | 生産性 1 |
+| D-19 | D-19 生産性 (Views/Productivity: 1日、1週間、カルマ、設定、カルマ レベル、カルマを使用しない、設定を変える) | (OpenDesign) | 1440x900 | 生産性 1 |
 | M-16 | M-16 ドキュメント (Views/Mobile/Docs: ドキュメントの一覧、ドキュメント (本文と参考資料)、空の一覧) | (Storybook のみ) | 390x844 | 6 |
 | M-17 | M-17 カレンダー (Views/Mobile/Calendar: 升目と一覧、予定なし、セクションで絞る) | (Storybook のみ) | 390x844 | 6 |
 | M-18 | M-18 ガント (Views/Mobile/Gantt: 横スクロール、セクションで絞る、予定なし) | (Storybook のみ) | 390x844 | 6 |
