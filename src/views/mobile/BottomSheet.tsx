@@ -19,6 +19,8 @@ export type BottomSheetProps = {
   confirmForm?: string;
   /** "large": opens at 85 % and pulls up to full height (spec iPhone 5.2). Default: as tall as its content, at most 85 %. */
   size?: "auto" | "large";
+  /** "card": a white sheet edge to edge (pages that are one list, like M-19); default "grey": the grey ground with cards. */
+  ground?: "grey" | "card";
   /** Replaces the glass x at the top left (a sheet with pages: 「設定」, 「‹」, or an x that goes back one page). */
   leading?: React.ReactNode;
   /** Replaces the check at the top right (the ✓ that closes, 「ⓘ」). Wins over `confirmForm`. */
@@ -27,7 +29,7 @@ export type BottomSheetProps = {
 
 export const sheetRound: React.CSSProperties = { width: 36, height: 36, display: "grid", placeItems: "center", padding: 0, border: 0, borderRadius: 18, cursor: "pointer", flex: "0 0 auto" };
 
-function Sheet({ title, onClose, children, fill, confirmForm, size = "auto", leading, trailing }: Omit<BottomSheetProps, "open">) {
+function Sheet({ title, onClose, children, fill, confirmForm, size = "auto", ground = "grey", leading, trailing }: Omit<BottomSheetProps, "open">) {
   const inset = useKeyboardInset(!!fill);
   const [isPresent, safeToRemove] = usePresence();
   // While closing, leave the Esc layer (do not take the Esc of the layer below)
@@ -165,7 +167,7 @@ function Sheet({ title, onClose, children, fill, confirmForm, size = "auto", lea
             maxHeight: size === "large" ? undefined : "85%",
             display: "flex",
             flexDirection: "column",
-            background: "var(--color-sheet-bg)",
+            background: ground === "card" ? "var(--color-sheet-card)" : "var(--color-sheet-bg)",
             color: "var(--color-text-primary)",
             borderRadius: "16px 16px 0 0",
             flex: "0 0 auto",
@@ -183,15 +185,14 @@ function Sheet({ title, onClose, children, fill, confirmForm, size = "auto", lea
                 </Glass>
               )}
               <div style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 17, lineHeight: "22px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
-              {trailing ? (
-                trailing
-              ) : confirmForm ? (
-                <button type="submit" form={confirmForm} aria-label="決定" style={{ ...sheetRound, background: "var(--color-accent)", color: "#FFFFFF" /* white on accent */ }}>
-                  <Check size={18} />
-                </button>
-              ) : (
-                <span aria-hidden style={{ width: 36, flex: "0 0 auto" }} />
-              )}
+              {trailing ??
+                (confirmForm ? (
+                  <button type="submit" form={confirmForm} aria-label="決定" style={{ ...sheetRound, background: "var(--color-accent)", color: "#FFFFFF" /* white on accent */ }}>
+                    <Check size={18} />
+                  </button>
+                ) : (
+                  <span aria-hidden style={{ width: 36, flex: "0 0 auto" }} />
+                ))}
             </div>
           </div>
           <div

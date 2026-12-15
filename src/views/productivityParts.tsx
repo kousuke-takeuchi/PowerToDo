@@ -174,7 +174,7 @@ export function SettingsRow({ label, desc, children }: { label: string; desc?: s
 }
 
 /** The typed text stays here; the goal is saved on blur or Enter (no save button), so a half-typed number is never saved. */
-export function GoalField({ label, value, max, onChange }: { label: string; value: number; max: number; onChange(n: number): void }) {
+export function GoalField({ label, value, max, onChange, plain = false }: { label: string; value: number; max: number; onChange(n: number): void; /** The iPhone look (M-20): no border, no background, grey text. */ plain?: boolean }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const commit = () => {
@@ -194,7 +194,7 @@ export function GoalField({ label, value, max, onChange }: { label: string; valu
       onKeyDown={(e) => {
         if (e.key === "Enter" && !isImeKey(e)) e.currentTarget.blur();
       }}
-      style={{ width: 72, boxSizing: "border-box", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-bg)", color: "var(--color-text-primary)", fontFamily: "var(--font-body)", fontSize: 14, textAlign: "right" }}
+      style={plain ? { width: 72, boxSizing: "border-box", padding: 0, border: 0, outline: "none", background: "transparent", color: "var(--color-text-secondary)", fontFamily: "var(--font-body)", fontSize: 16, textAlign: "right" } : { width: 72, boxSizing: "border-box", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-bg)", color: "var(--color-text-primary)", fontFamily: "var(--font-body)", fontSize: 14, textAlign: "right" }}
     />
   );
 }
@@ -245,7 +245,6 @@ export function SettingsPane({ settings, onChange }: { settings: ProductivitySet
   );
 }
 
-
 export type ProductivityTab = "day" | "week" | "karma";
 
 /**
@@ -274,7 +273,7 @@ export function SummaryBody({ summary, settings, projectColors, tab, onTab, onEd
             {sinceLine && <div style={{ fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)" }}>{sinceLine}</div>}
           </div>
           {karma && (
-            <button type="button" aria-label="カルマ レベル" onClick={onOpenLevels} style={{ width: 32, height: 32, display: "grid", placeItems: "center", border: 0, borderRadius: 6, background: "transparent", color: "var(--color-text-muted)", cursor: "pointer" }}>
+            <button type="button" aria-label="カルマ レベル" onClick={onOpenLevels} style={{ width: compact ? 18 : 32, margin: compact ? "0 -3px 0 -4px" : undefined, height: 32, display: "grid", placeItems: "center", border: 0, borderRadius: 6, background: "transparent", color: "var(--color-text-muted)", cursor: "pointer" }}>
               <ChevronRight size={18} />
             </button>
           )}

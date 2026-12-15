@@ -35,11 +35,6 @@ const roundButton = (label: string, onClick: () => void, icon: React.ReactNode, 
   return accent ? button : <Glass radius={18} style={{ flex: "0 0 auto" }}>{button}</Glass>;
 };
 
-/** One white card for a whole page (the summary, the levels): no hairline between its blocks, unlike SheetCard. */
-function Page({ children }: { children: React.ReactNode }) {
-  return <div style={{ background: "var(--color-sheet-card)", borderRadius: 16, overflow: "hidden", flex: "0 0 auto" }}>{children}</div>;
-}
-
 const line: React.CSSProperties = { display: "flex", alignItems: "center", gap: "var(--space-3)", minHeight: 52, padding: "0 16px", fontSize: 16 };
 const note: React.CSSProperties = { padding: "0 16px", fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)" };
 const groupLabel: React.CSSProperties = { padding: "0 16px", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "var(--color-text-secondary)" };
@@ -66,10 +61,10 @@ function Settings({ settings, onChange }: { settings: ProductivitySettings; onCh
       <div style={groupLabel}>ゴールを設定</div>
       <SheetCard>
         <Line label="1日のゴール">
-          <GoalField label="1日のゴール" value={settings.dailyGoal} max={99} onChange={(n) => set({ dailyGoal: n })} />
+          <GoalField plain label="1日のゴール" value={settings.dailyGoal} max={99} onChange={(n) => set({ dailyGoal: n })} />
         </Line>
         <Line label="1週間のゴール">
-          <GoalField label="1週間のゴール" value={settings.weeklyGoal} max={999} onChange={(n) => set({ weeklyGoal: n })} />
+          <GoalField plain label="1週間のゴール" value={settings.weeklyGoal} max={999} onChange={(n) => set({ weeklyGoal: n })} />
         </Line>
       </SheetCard>
       <SheetCard>
@@ -79,7 +74,7 @@ function Settings({ settings, onChange }: { settings: ProductivitySettings; onCh
       </SheetCard>
       <div style={note}>1日と1週間のタスクの目標達成をお祝いする。</div>
       <div style={groupLabel}>休日</div>
-      <div style={{ display: "flex", gap: 6 }}>
+      <div style={{ height: 52, borderRadius: 26, background: "var(--color-sheet-card)", display: "flex", overflow: "hidden" }}>
         {WEEKDAYS.map((w, i) => {
           const on = settings.daysOff.includes(i + 1);
           return (
@@ -88,7 +83,7 @@ function Settings({ settings, onChange }: { settings: ProductivitySettings; onCh
               type="button"
               aria-pressed={on}
               onClick={() => set({ daysOff: toggleDayOff(settings.daysOff, i + 1) })}
-              style={{ flex: 1, height: 40, borderRadius: 10, border: 0, fontFamily: "var(--font-body)", fontSize: 15, cursor: "pointer", background: on ? "var(--color-accent)" : "var(--color-sheet-card)", color: on ? "#FFFFFF" /* white on accent */ : "var(--color-text-primary)" }}
+              style={{ flex: 1, border: 0, padding: 0, fontFamily: "var(--font-body)", fontSize: 16, fontWeight: 600, cursor: "pointer", background: on ? "var(--color-accent)" : "transparent", color: on ? "#FFFFFF" /* white on accent */ : "var(--color-text-primary)" }}
             >
               {w}
             </button>
@@ -107,30 +102,40 @@ function Settings({ settings, onChange }: { settings: ProductivitySettings; onCh
   );
 }
 
-/** The points rule of PowerToDo (the same as the table in docs/03-desktop.md 「点の決まり」); Todoist's own rule differs. */
-const RULES: [string, string][] = [
-  ["完了", "1"],
-  ["重さ", "重さの値 (未設定は 1)"],
-  ["期限内 (期限日以前に完了)", "1"],
-  ["見積もり", "30 分ごとに 1 (最大 4)"],
-  ["1日のゴールを達成した日", "+5"],
-  ["1週間のゴールを達成した週", "+20"],
-  ["期限を 4 日以上過ぎた未完了のタスクがある日", "-30"],
+/** The points rule of PowerToDo (the same as the tables in docs/03-desktop.md 「点の決まり」); Todoist's own rule differs. */
+const PER_COMPLETION: [string, string][] = [
+  ["完了", "1 点"],
+  ["重さ", "重さの値 (未設定は 1 点)"],
+  ["期限内 (期限日以前に完了)", "1 点 (期限が無いタスクは付きません)"],
+  ["見積もり", "30 分ごとに 1 点 (最大 4 点)"],
 ];
+const PER_DAY: [string, string][] = [
+  ["1日のゴールを達成した日", "+5 点"],
+  ["1週間のゴールを達成した週", "+20 点 (週の最後の日に付きます)"],
+  ["期限を 4 日以上過ぎた未完了のタスクがある日", "-30 点 (1日に 1 回まで)"],
+];
+
+function RuleCard({ label, rows }: { label: string; rows: [string, string][] }) {
+  return (
+    <SheetCard label={label}>
+      {rows.map(([name, value]) => (
+        <div key={name} style={{ ...line, minHeight: 48, padding: "8px 16px", fontSize: 15 }}>
+          <span style={{ flex: 1 }}>{name}</span>
+          <span style={{ color: "var(--color-text-secondary)", textAlign: "right" }}>{value}</span>
+        </div>
+      ))}
+    </SheetCard>
+  );
+}
 
 function Rules() {
   return (
     <>
-      <div style={note}>1 回の完了で、次の点が付く。点は記録から毎回計算し、0 より小さくならない。</div>
-      <SheetCard label="点の決まり">
-        {RULES.map(([label, value]) => (
-          <div key={label} style={{ ...line, minHeight: 48, padding: "8px 16px", fontSize: 15 }}>
-            <span style={{ flex: 1 }}>{label}</span>
-            <span style={{ color: "var(--color-text-secondary)", textAlign: "right" }}>{value}</span>
-          </div>
-        ))}
-      </SheetCard>
-      <div style={note}>休日の完了には点が付かず、減点もしません。バケーション モードの間も減点しません。</div>
+      <div style={groupLabel}>1 回の完了で付く点</div>
+      <RuleCard label="完了の点" rows={PER_COMPLETION} />
+      <div style={groupLabel}>日と週の点</div>
+      <RuleCard label="日と週の点" rows={PER_DAY} />
+      <div style={note}>ゴールを 0 にすると、そのゴールの達成の点は付きません。休日の完了には点が付かず、減点もしません。点は記録から毎回計算し、0 点より小さくなりません。</div>
     </>
   );
 }
@@ -170,9 +175,7 @@ export function MobileProductivity({ open, summary, settings, projects, today, o
     leading = roundButton("戻る", back, <ChevronLeft size={18} />);
     trailing = roundButton("点の決まり", () => setRules(true), <Info size={18} />);
     body = (
-      <Page>
-        <LevelsPane karma={karma} today={today} />
-      </Page>
+      <LevelsPane karma={karma} today={today} gutter={0} />
     );
   } else {
     leading = (
@@ -185,16 +188,14 @@ export function MobileProductivity({ open, summary, settings, projects, today, o
     trailing = roundButton("閉じる", onClose, <Check size={18} />, true);
     if (summary) {
       body = (
-        <Page>
-          <SummaryBody summary={summary} settings={settings} projectColors={colors} tab={tab} onTab={setTab} onEditGoals={() => setPane("settings")} onOpenLevels={() => setPane("levels")} compact />
-        </Page>
+        <SummaryBody summary={summary} settings={settings} projectColors={colors} tab={tab} onTab={setTab} onEditGoals={() => setPane("settings")} onOpenLevels={() => setPane("levels")} gutter={0} compact />
       );
     }
   }
 
   return (
     <>
-      <BottomSheet fill size="large" open={open} title={title} onClose={onClose} leading={leading} trailing={trailing}>
+      <BottomSheet fill size="large" open={open} title={title} ground={shownPane === "settings" ? "grey" : "card"} onClose={onClose} leading={leading} trailing={trailing}>
         {body}
       </BottomSheet>
       <BottomSheet fill open={open && rules} title="点の決まり" onClose={() => setRules(false)}>
