@@ -45,6 +45,7 @@ const SHOTS = [
   ["screens-mobile--m-03", "screen-mobile-task", 390, 844],
   ["screens-mobile--m-06", "screen-mobile-browse", 390, 844],
   ["views-mobile-attachments--comment-sheet", "screen-mobile-comments", 390, 844],
+  ["views-mobile-productivity--day", "screen-mobile-productivity", 390, 844],
 ];
 
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";

@@ -87,11 +87,11 @@ OpenDesign の画面 (`design/opendesign/screens/<No>.html`) で画面ごとの�
 | M-16 | M-16 ドキュメント (Views/Mobile/Docs: ドキュメントの一覧、ドキュメント (本文と参考資料)、空の一覧) | (Storybook のみ) | 390x844 | 6 |
 | M-17 | M-17 カレンダー (Views/Mobile/Calendar: 升目と一覧、予定なし、セクションで絞る) | (Storybook のみ) | 390x844 | 6 |
 | M-18 | M-18 ガント (Views/Mobile/Gantt: 横スクロール、セクションで絞る、予定なし) | (Storybook のみ) | 390x844 | 6 |
-| M-19 | M-19 生産性 (1日) | (OpenDesign) | 390x844 | 生産性 1 |
-| M-19b | M-19b 生産性 (1週間) | (OpenDesign) | 390x844 | 生産性 1 |
-| M-19c | M-19c 生産性 (カルマ) | (OpenDesign) | 390x844 | 生産性 1 |
-| M-20 | M-20 生産性の設定 | (OpenDesign) | 390x844 | 生産性 1 |
-| M-21 | M-21 カルマ レベル | (OpenDesign) | 390x844 | 生産性 1 |
+| M-19 | M-19 生産性 (Views/Mobile/Productivity: 1日) | (OpenDesign) | 390x844 | 生産性 1 |
+| M-19b | M-19b 生産性 (Views/Mobile/Productivity: 1週間) | (OpenDesign) | 390x844 | 生産性 1 |
+| M-19c | M-19c 生産性 (Views/Mobile/Productivity: カルマ) | (OpenDesign) | 390x844 | 生産性 1 |
+| M-20 | M-20 生産性の設定 (Views/Mobile/Productivity) | (OpenDesign) | 390x844 | 生産性 1 |
+| M-21 | M-21 カルマ レベル (Views/Mobile/Productivity: レベル、点の決まり) | (OpenDesign) | 390x844 | 生産性 1 |
 
 ## 遷移表
 
@@ -332,6 +332,7 @@ OpenDesign の画面 (`design/opendesign/screens/<No>.html`) で画面ごとの�
 - 構成と言葉は Todoist の iPhone 版の「生産性」に合わせた (2026-11-27 の録画と 2026-12-14 の画面写真)。Todoist の上の行は名前とアイコンだが、PowerToDo にはアカウントが無いので、レベルの番号の丸と「レベル名 (点)」にした
 - 操作: タブ「1日 / 1週間 / カルマ」 / 「ゴールを編集」 / 「カルマ レベルについて」 / 「設定」 / 「✓」で閉じる
 - M-20 操作: 「カルマを使用」 / 1日と1週間のゴール / 「目標達成のお祝い」 / 休日の曜日 / 「バケーション モード」。設定はほかの端末と共有する
+- 入口: M-06 閲覧の同期の行の下の「生産性」。シートは 1 枚で、中でページを切り替える (M-19 → 設定 M-20 → 戻る、M-19 → 「›」/「カルマ レベルについて」 → M-21)。「✓」で閉じる。M-21 の「ⓘ」は PowerToDo の点の決まりを小さなシートで開く (Todoist の説明ではない)
 - M-21: 8 段階のレベルと境の点 (Todoist と同じ名前と境)、「現在のレベル」、「前回の更新」(日ごとの点の増え方)
 - 確認観点: グラフの棒が 0 件の日でも曜日が読めるか。点の数字が大きくなっても 1 行に収まるか。休日とバケーション モードでストリークが止まるのが分かるか
 

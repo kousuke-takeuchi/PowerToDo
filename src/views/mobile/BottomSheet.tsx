@@ -19,11 +19,15 @@ export type BottomSheetProps = {
   confirmForm?: string;
   /** "large": opens at 85 % and pulls up to full height (spec iPhone 5.2). Default: as tall as its content, at most 85 %. */
   size?: "auto" | "large";
+  /** Replaces the glass x at the top left (a sheet with pages: 「設定」, 「‹」, or an x that goes back one page). */
+  leading?: React.ReactNode;
+  /** Replaces the check at the top right (the ✓ that closes, 「ⓘ」). Wins over `confirmForm`. */
+  trailing?: React.ReactNode;
 };
 
-const round: React.CSSProperties = { width: 36, height: 36, display: "grid", placeItems: "center", padding: 0, border: 0, borderRadius: 18, cursor: "pointer", flex: "0 0 auto" };
+export const sheetRound: React.CSSProperties = { width: 36, height: 36, display: "grid", placeItems: "center", padding: 0, border: 0, borderRadius: 18, cursor: "pointer", flex: "0 0 auto" };
 
-function Sheet({ title, onClose, children, fill, confirmForm, size = "auto" }: Omit<BottomSheetProps, "open">) {
+function Sheet({ title, onClose, children, fill, confirmForm, size = "auto", leading, trailing }: Omit<BottomSheetProps, "open">) {
   const inset = useKeyboardInset(!!fill);
   const [isPresent, safeToRemove] = usePresence();
   // While closing, leave the Esc layer (do not take the Esc of the layer below)
@@ -171,14 +175,18 @@ function Sheet({ title, onClose, children, fill, confirmForm, size = "auto" }: O
           <div onPointerDown={(e) => controls.start(e)} style={{ flex: "0 0 auto", touchAction: "none", padding: "6px 15px 8px" }}>
             <div aria-hidden style={{ margin: "0 auto 6px", width: 36, height: 4, borderRadius: 2, background: "var(--color-border)" }} />
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Glass radius={18} style={{ flex: "0 0 auto" }}>
-                <button type="button" aria-label="閉じる" onClick={onClose} style={{ ...round, background: "none", color: "var(--color-text-primary)" }}>
-                  <X size={18} />
-                </button>
-              </Glass>
+              {leading ?? (
+                <Glass radius={18} style={{ flex: "0 0 auto" }}>
+                  <button type="button" aria-label="閉じる" onClick={onClose} style={{ ...sheetRound, background: "none", color: "var(--color-text-primary)" }}>
+                    <X size={18} />
+                  </button>
+                </Glass>
+              )}
               <div style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 17, lineHeight: "22px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</div>
-              {confirmForm ? (
-                <button type="submit" form={confirmForm} aria-label="決定" style={{ ...round, background: "var(--color-accent)", color: "#FFFFFF" /* white on accent */ }}>
+              {trailing ? (
+                trailing
+              ) : confirmForm ? (
+                <button type="submit" form={confirmForm} aria-label="決定" style={{ ...sheetRound, background: "var(--color-accent)", color: "#FFFFFF" /* white on accent */ }}>
                   <Check size={18} />
                 </button>
               ) : (
