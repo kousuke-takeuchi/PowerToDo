@@ -85,7 +85,7 @@ export function Productivity({ open, summary, settings, projectColors, today, on
   let body: React.ReactNode = null;
   if (shownPane === "settings") body = <SettingsPane settings={settings} onChange={onChangeSettings} />;
   else if (shownPane === "levels" && karma) body = <LevelsPane karma={karma} today={today} />;
-  else if (summary) body = <SummaryBody summary={summary} settings={settings} projectColors={projectColors} tab={shownTab} onTab={setTab} onEditGoals={() => setPane("settings")} onOpenLevels={() => setPane("levels")} />;
+  else if (summary) body = <SummaryBody summary={summary} settings={settings} projectColors={projectColors} tab={shownTab} onTab={setTab} onEditGoals={() => setPane("settings")} onOpenLevels={() => setPane("levels")} gutter={12} />;
 
   return (
     <AnimatePresence initial={false}>

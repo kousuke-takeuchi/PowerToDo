@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import type { ProductivitySettings, ProductivitySummary } from "../types/model";
 import { celebrationOnRead } from "./productivity";
 
-const DEFAULT_SETTINGS: ProductivitySettings = { karma: true, dailyGoal: 5, weeklyGoal: 25, celebrate: true, daysOff: [], vacation: false };
+const DEFAULT_SETTINGS: ProductivitySettings = { karma: true, dailyGoal: 5, weeklyGoal: 25, celebrate: true, daysOff: [6, 7], vacation: false };
 
 /**
  * The productivity summary and settings (D-19). `refresh` reads both again; call it after a change that may have

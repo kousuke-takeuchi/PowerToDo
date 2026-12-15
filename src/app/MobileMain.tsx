@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { usePlatform } from "./platform";
-import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import { onActivityChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
@@ -150,6 +150,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   useEffect(() => {
     if (productivityOpen) void refreshProductivity();
   }, [productivityOpen, refreshProductivity]);
+  useEffect(() => onActivityChanged(() => void refreshProductivity()), [refreshProductivity]); // another device's log or settings arrived
   const refreshSummaries = useCallback(() => {
     void refreshProductivity();
     return refreshCounts();

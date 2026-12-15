@@ -288,7 +288,7 @@ export function SummaryBody({ summary, settings, projectColors, tab, onTab, onEd
             <GoalSection title="1日のゴール" count={s.today} goal={settings.dailyGoal} message="まずは何に集中しますか？" icon={<Medal size={24} />} onEdit={onEditGoals} />
             <StreakSection title="デイリー ストリーク" value={s.dailyStreak.current} unit="日" best={s.dailyStreak} bestUnit="日間" />
             <Section title="過去 7 日間に完了したタスク">
-              <Bars bars={s.last7} kind="day" goal={settings.dailyGoal} colors={projectColors} labelWidth={compact ? 44 : 64} />
+              <Bars bars={s.last7} kind="day" goal={settings.dailyGoal} colors={projectColors} labelWidth={44} />
             </Section>
           </>
         )}
@@ -297,7 +297,7 @@ export function SummaryBody({ summary, settings, projectColors, tab, onTab, onEd
             <GoalSection title="1週間のゴール" count={s.week} goal={settings.weeklyGoal} message="一つずつ丁寧に取り組めば、大きな成果に繋がります。" icon={<Trophy size={24} />} onEdit={onEditGoals} />
             <StreakSection title="ウィークリー ストリーク" value={s.weeklyStreak.current} unit="週間" best={s.weeklyStreak} bestUnit="週間" />
             <Section title="過去 4 週間に完了したタスク">
-              <Bars bars={s.last4} kind="week" goal={settings.weeklyGoal} colors={projectColors} labelWidth={compact ? 110 : 64} />
+              <Bars bars={s.last4} kind="week" goal={settings.weeklyGoal} colors={projectColors} labelWidth={110} />
             </Section>
           </>
         )}

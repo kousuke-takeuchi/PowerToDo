@@ -15,7 +15,7 @@ import { dateLabel } from "../mock/data";
 import { AnimatePresence, motion } from "motion/react";
 import { api, errorMessage, isAppError } from "../api/client";
 import { confirmDiscard } from "../api/dialogs";
-import { onNotificationError, onOpenQuickAdd, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import { onActivityChanged, onNotificationError, onOpenQuickAdd, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Task, TaskPatch } from "../types/model";
 import { useMotionTiming } from "../motion";
 import { AppShell } from "../views/AppShell";
@@ -166,6 +166,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   useEffect(() => {
     if (productivityOpen) void refreshProductivity();
   }, [productivityOpen, refreshProductivity]);
+  useEffect(() => onActivityChanged(() => void refreshProductivity()), [refreshProductivity]); // another device's log or settings arrived
   const refreshSummaries = useCallback(() => {
     void refreshProductivity();
     return refreshCounts();

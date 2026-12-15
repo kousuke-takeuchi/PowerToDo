@@ -4,7 +4,7 @@
 //! devices with one id is read once.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -148,6 +148,17 @@ pub fn append(paths: &Paths, device: &str, entries: &[Entry]) -> AppResult<()> {
         .append(true)
         .open(file_of(paths, device))?;
     let mut buf = String::new();
+    // A crash can leave a last line without its newline: start a fresh line.
+    let len = f.metadata()?.len();
+    if len > 0 {
+        let mut last = [0u8; 1];
+        let mut r = std::fs::File::open(file_of(paths, device))?;
+        r.seek(SeekFrom::Start(len - 1))?;
+        r.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            buf.push('\n');
+        }
+    }
     for e in entries {
         buf.push_str(&serde_json::to_string(e).map_err(|e| AppError::Io {
             message: e.to_string(),
@@ -219,7 +230,7 @@ pub fn import_once(
         })?);
         text.push('\n');
     }
-    std::fs::write(dir.join(IMPORT_FILE), text)?;
+    crate::store::paths::write_atomic(&dir.join(IMPORT_FILE), text.as_bytes())?;
     Ok(true)
 }
 
@@ -352,6 +363,21 @@ mod tests {
         bytes.extend_from_slice(&"資".as_bytes()[..2]);
         std::fs::write(&file, bytes).unwrap();
         assert_eq!(read_all(&paths).unwrap(), vec![e]);
+    }
+
+    #[test]
+    fn append_after_a_truncated_last_line_starts_a_new_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path());
+        let first = Entry::penalty(dt("2026-12-10T09:00"), "dev-a");
+        let second = Entry::penalty(dt("2026-12-11T09:00"), "dev-a");
+        append(&paths, "dev-a", &[first.clone()]).unwrap();
+        let file = paths.activity_dir().join("dev-a.jsonl");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes.extend_from_slice(b"{\"id\":\"cut");
+        std::fs::write(&file, bytes).unwrap();
+        append(&paths, "dev-a", &[second.clone()]).unwrap();
+        assert_eq!(read_all(&paths).unwrap(), vec![first, second]);
     }
 
     #[test]

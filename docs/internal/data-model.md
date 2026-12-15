@@ -124,7 +124,7 @@ PowerToDo が読み書きするファイルの形である。共有するもの 
 | キー | 中身 |
 |---|---|
 | `id` | 行の ID。同じ `id` の行は 1 行として読む |
-| `op` | `done` (完了)、`undo` (完了の取り消し)、`penalty` (期限切れのペナルティ)、`vacation` (休暇モードの入と切) |
+| `op` | `done` (完了)、`undo` (完了の取り消し)、`penalty` (期限切れのペナルティ)、`vacation` (バケーション モードの入と切) |
 | `at` | 記録した時刻 (`yyyy-mm-ddThh:mm:ss`、タイムゾーンなし) |
 | `device` | 書いた端末の ID |
 | `project`, `no`, `title` | `done` と `undo` のタスク。`title` は完了したときの名前 |

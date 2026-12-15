@@ -713,6 +713,12 @@ impl SyncHost for TauriSyncHost {
         attachments::emit_attachments_changed(&self.app, files.to_vec());
     }
 
+    fn activity_changed(&self, files: &[String]) {
+        let _ = self
+            .app
+            .emit("activity-changed", serde_json::json!({ "files": files }));
+    }
+
     fn projects_reloaded(&self, names: &[String]) {
         emit_changed(&self.app, names, ChangeReason::Sync);
         #[cfg(target_os = "ios")]
@@ -864,20 +870,24 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
     if store.is_some() {
         return Ok(state_dto(store.as_ref(), None));
     }
-    let mut loaded = match AppSettings::load(&state.app_data_dir) {
-        Ok(s) => s,
+    let loaded = match AppSettings::load(&state.app_data_dir) {
+        Ok(mut s) => {
+            if s.ensure_device_id() {
+                // Kept for the next start; a failure only means a new id next time.
+                if let Err(e) = s.save(&state.app_data_dir) {
+                    eprintln!("device id not saved: {e}");
+                }
+            }
+            s
+        }
         Err(e) => {
-            // Treated as a first run; the file is replaced when a folder is chosen.
+            // Treated as a first run; the file is replaced when a folder is chosen. It is not
+            // saved here (that would overwrite a file the user may repair), so this run has no
+            // device id and writes no activity log.
             eprintln!("settings.json ignored: {e}");
             AppSettings::default()
         }
     };
-    if loaded.ensure_device_id() {
-        // Kept for the next start; a failure only means a new id next time.
-        if let Err(e) = loaded.save(&state.app_data_dir) {
-            eprintln!("device id not saved: {e}");
-        }
-    }
     let data_dir = loaded.data_dir.clone();
     *state.lock_settings() = loaded;
     if let Some(fixed) = fixed_dir

@@ -87,9 +87,23 @@ fn effective_done(entries: &[Entry]) -> Vec<&Entry> {
         .filter(|e| e.op == Op::Undo)
         .filter_map(|e| e.of.as_deref())
         .collect();
+    let live = |e: &&Entry| e.op == Op::Done && !undone.contains(e.id.as_str());
+    // A device that upgrades later imports completions another device already logged with a
+    // random id: an import line is dropped when a normal line has the same task and minute.
+    let minute = |e: &Entry| e.at.format("%Y-%m-%dT%H:%M").to_string();
+    let normal: HashSet<(Option<&str>, Option<u32>, String)> = entries
+        .iter()
+        .filter(live)
+        .filter(|e| !e.id.starts_with("import-"))
+        .map(|e| (e.project.as_deref(), e.no, minute(e)))
+        .collect();
     entries
         .iter()
-        .filter(|e| e.op == Op::Done && !undone.contains(e.id.as_str()))
+        .filter(live)
+        .filter(|e| {
+            !e.id.starts_with("import-")
+                || !normal.contains(&(e.project.as_deref(), e.no, minute(e)))
+        })
         .collect()
 }
 
@@ -741,6 +755,20 @@ mod tests {
         assert_eq!(k.level_name, "達人");
         assert_eq!(k.next_name, None);
         assert_eq!(k.to_next, None);
+    }
+
+    #[test]
+    fn import_line_matching_a_normal_line_counts_once() {
+        let normal = done("2026-12-14T09:00", "仕事", None, None, None);
+        let mut imported = done("2026-12-14T09:00", "仕事", None, None, None);
+        imported.id = "import-仕事-1-2026-12-14T09:00:42".into();
+        imported.at =
+            NaiveDateTime::parse_from_str("2026-12-14T09:00:42", "%Y-%m-%dT%H:%M:%S").unwrap();
+        let mut lone = imported.clone();
+        lone.id = "import-仕事-2-2026-12-14T09:00:42".into();
+        lone.no = Some(2);
+        let r = summarize(&[normal, imported, lone], &s(), "mon", day("2026-12-14"));
+        assert_eq!(r.total_done, 2);
     }
 
     #[test]
