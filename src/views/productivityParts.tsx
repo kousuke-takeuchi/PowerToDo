@@ -249,7 +249,7 @@ export type ProductivityTab = "day" | "week" | "karma";
 
 /**
  * The summary page: the level line, the tabs (1日 / 1週間 / カルマ) and the tab's sections. `gutter` is the side margin
- * (the iPhone sheet has its own padding); `compact` is the iPhone's narrower bar labels (M-19).
+ * (the iPhone sheet has its own padding); `compact` is the iPhone's tighter karma level button (M-19); it no longer sets bar label widths.
  * The caller keeps the tab, so a tab can be chosen from outside (stories).
  */
 export function SummaryBody({ summary, settings, projectColors, tab, onTab, onEditGoals, onOpenLevels, gutter = 16, compact = false }: { summary: ProductivitySummary; settings: ProductivitySettings; projectColors: Record<string, string>; tab: ProductivityTab; onTab(t: ProductivityTab): void; onEditGoals(): void; onOpenLevels(): void; gutter?: number; compact?: boolean }) {

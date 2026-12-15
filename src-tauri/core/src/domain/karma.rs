@@ -82,27 +82,44 @@ pub struct Summary {
 
 /// `done` lines not cancelled by an `undo` whose `of` is their id.
 fn effective_done(entries: &[Entry]) -> Vec<&Entry> {
-    let undone: HashSet<&str> = entries
-        .iter()
-        .filter(|e| e.op == Op::Undo)
-        .filter_map(|e| e.of.as_deref())
-        .collect();
-    let live = |e: &&Entry| e.op == Op::Done && !undone.contains(e.id.as_str());
     // A device that upgrades later imports completions another device already logged with a
     // random id: an import line is dropped when a normal line has the same task and minute.
-    let minute = |e: &Entry| e.at.format("%Y-%m-%dT%H:%M").to_string();
+    fn key(e: &Entry) -> (Option<&str>, Option<u32>, String) {
+        (
+            e.project.as_deref(),
+            e.no,
+            e.at.format("%Y-%m-%dT%H:%M").to_string(),
+        )
+    }
+    let is_import = |e: &Entry| e.id.starts_with("import-");
+    // Every normal `done` hides its twin, undone or not.
     let normal: HashSet<(Option<&str>, Option<u32>, String)> = entries
         .iter()
-        .filter(live)
-        .filter(|e| !e.id.starts_with("import-"))
-        .map(|e| (e.project.as_deref(), e.no, minute(e)))
+        .filter(|e| e.op == Op::Done && !is_import(e))
+        .map(|e| key(e))
+        .collect();
+    let mut undone: HashSet<&str> = HashSet::new();
+    for u in entries.iter().filter(|e| e.op == Op::Undo) {
+        if let Some(of) = u.of.as_deref() {
+            undone.insert(of);
+        }
+    }
+    // Undoing a hidden import twin cancels the normal line of the pair too.
+    let cancelled_pairs: HashSet<(Option<&str>, Option<u32>, String)> = entries
+        .iter()
+        .filter(|e| e.op == Op::Done && is_import(e) && undone.contains(e.id.as_str()))
+        .map(|e| key(e))
+        .filter(|k| normal.contains(k))
         .collect();
     entries
         .iter()
-        .filter(live)
+        .filter(|e| e.op == Op::Done && !undone.contains(e.id.as_str()))
         .filter(|e| {
-            !e.id.starts_with("import-")
-                || !normal.contains(&(e.project.as_deref(), e.no, minute(e)))
+            if is_import(e) {
+                !normal.contains(&key(e))
+            } else {
+                !cancelled_pairs.contains(&key(e))
+            }
         })
         .collect()
 }
@@ -507,6 +524,47 @@ mod tests {
         assert_eq!(r.total_done, 0);
         assert_eq!(r.since, None);
         assert_eq!(r.karma.unwrap().points, 0);
+    }
+
+    fn twin_of(n: &Entry) -> Entry {
+        Entry {
+            id: "import-t".into(),
+            ..n.clone()
+        }
+    }
+
+    fn undo_of(of: &Entry, id: &str) -> Entry {
+        Entry::undo(id.into(), of.at, "dev", of)
+    }
+
+    #[test]
+    fn undoing_a_normal_done_with_an_import_twin_counts_zero() {
+        let n = plain("2026-12-14T10:00");
+        let i = twin_of(&n);
+        let u = undo_of(&n, "u1");
+        let r = summarize(&[n, i, u], &s(), "mon", day("2026-12-14"));
+        assert_eq!(r.total_done, 0);
+        assert_eq!(r.today, 0);
+    }
+
+    #[test]
+    fn undoing_the_hidden_import_twin_cancels_the_pair() {
+        let n = plain("2026-12-14T10:00");
+        let i = twin_of(&n);
+        let u = undo_of(&i, "u1");
+        let r = summarize(&[n, i, u], &s(), "mon", day("2026-12-14"));
+        assert_eq!(r.total_done, 0);
+        assert_eq!(r.today, 0);
+    }
+
+    #[test]
+    fn an_import_alone_counts_and_its_undo_cancels_it() {
+        let i = twin_of(&plain("2026-12-14T10:00"));
+        let u = undo_of(&i, "u1");
+        let r = summarize(&[i.clone()], &s(), "mon", day("2026-12-14"));
+        assert_eq!(r.total_done, 1);
+        let r = summarize(&[i, u], &s(), "mon", day("2026-12-14"));
+        assert_eq!(r.total_done, 0);
     }
 
     #[test]

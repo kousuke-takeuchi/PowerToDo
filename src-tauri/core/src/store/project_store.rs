@@ -1226,13 +1226,25 @@ impl ProjectStore {
             .filter(|e| e.op == activity::Op::Undo)
             .filter_map(|e| e.of.as_deref())
             .collect();
+        let minute = |e: &activity::Entry| e.at.format("%Y-%m-%dT%H:%M").to_string();
+        let is_done = |e: &&activity::Entry| {
+            e.op == activity::Op::Done
+                && e.project.as_deref() == Some(project)
+                && e.no == Some(no)
+        };
+        // An import line with a normal twin (same minute) is never the one to cancel.
+        let normal_minutes: BTreeSet<String> = all
+            .iter()
+            .filter(is_done)
+            .filter(|e| !e.id.starts_with("import-"))
+            .map(minute)
+            .collect();
         all.iter()
             .rev()
             .find(|e| {
-                e.op == activity::Op::Done
-                    && e.project.as_deref() == Some(project)
-                    && e.no == Some(no)
+                is_done(e)
                     && !cancelled.contains(e.id.as_str())
+                    && !(e.id.starts_with("import-") && normal_minutes.contains(&minute(e)))
             })
             .cloned()
     }
@@ -4874,6 +4886,32 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[1].op, Op::Undo);
         assert_eq!(all[1].of.as_deref(), Some(all[0].id.as_str()));
+    }
+
+    #[test]
+    fn a_reopening_after_restart_undoes_the_normal_line_not_its_import_twin() {
+        use crate::store::activity::{self, Op};
+        let mut e = activity_env();
+        e.store.add_task(INBOX, input("資料")).unwrap();
+        e.store.complete_task(INBOX, 1, true).unwrap();
+        e.store.save(INBOX).unwrap();
+        let n = log_of(&e).remove(0);
+        // The import twin sorts after the numeric id at the same minute.
+        let twin = activity::Entry {
+            id: "import-twin".into(),
+            device: "dev-a".into(),
+            ..n.clone()
+        };
+        activity::append(&Paths::new(e.data()), "dev-a", &[twin]).unwrap();
+        later(&e);
+        let mut s2 = e.reopen();
+        s2.set_activity_device(Some("dev-a".into()));
+        s2.complete_task(INBOX, 1, false).unwrap();
+        let undo = log_of(&e)
+            .into_iter()
+            .find(|x| x.op == Op::Undo)
+            .expect("an undo line");
+        assert_eq!(undo.of.as_deref(), Some(n.id.as_str()));
     }
 
     #[test]
