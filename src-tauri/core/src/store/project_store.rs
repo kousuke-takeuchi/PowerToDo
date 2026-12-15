@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 
 use super::activity;
@@ -461,6 +461,11 @@ impl ProjectStore {
 
     fn now(&self) -> NaiveDateTime {
         (self.clock)()
+    }
+
+    /// Today by the store clock (the one the activity log uses).
+    pub fn today(&self) -> NaiveDate {
+        self.now().date()
     }
 
     fn adopt_unlisted(&mut self) {
@@ -2022,6 +2027,34 @@ impl ProjectStore {
             }
         }
         Ok(())
+    }
+
+    /// The daily late-task penalty: appends `Entry::penalty` when karma is on, today is no day
+    /// off, vacation is off, a device is set, an open task is 4 or more days past due and
+    /// today's line (`penalty-<date>`) is not in the log yet. `true` when a line was written.
+    pub fn record_penalty_if_due(&self) -> AppResult<bool> {
+        let s = &self.common.productivity;
+        let Some(device) = &self.activity_device else {
+            return Ok(false);
+        };
+        let now = self.now();
+        let today = now.date();
+        let day = today.weekday().number_from_monday() as u8;
+        if !s.karma || s.vacation || s.days_off.contains(&day) {
+            return Ok(false);
+        }
+        let late = self.all_tasks().iter().any(|t| {
+            t.progress < 100 && t.due.is_some_and(|d| (today - d).num_days() >= 4)
+        });
+        if !late {
+            return Ok(false);
+        }
+        let line = activity::Entry::penalty(now, device);
+        if activity::read_all(&self.paths)?.iter().any(|e| e.id == line.id) {
+            return Ok(false);
+        }
+        activity::append(&self.paths, device, &[line])?;
+        Ok(true)
     }
 
     pub fn labels(&self) -> Vec<Label> {
@@ -4705,6 +4738,71 @@ mod tests {
 
         e.store.save_common().unwrap();
         assert_eq!(e.reopen().productivity_settings(), s);
+    }
+
+    fn late_task(e: &mut Env, due: &str) {
+        let mut i = input("遅れ");
+        i.due = Some(NaiveDate::parse_from_str(due, "%Y-%m-%d").unwrap());
+        e.store.add_task(INBOX, i).unwrap();
+    }
+
+    fn penalties(e: &Env) -> usize {
+        log_of(e)
+            .iter()
+            .filter(|l| l.op == crate::store::activity::Op::Penalty)
+            .count()
+    }
+
+    #[test]
+    fn a_task_four_days_late_records_one_penalty_a_day() {
+        let mut e = activity_env();
+        *e.clock.lock().unwrap() = dt("2026-12-14T09:30"); // Monday
+        late_task(&mut e, "2026-12-10");
+        assert!(e.store.record_penalty_if_due().unwrap());
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        assert_eq!(penalties(&e), 1);
+        *e.clock.lock().unwrap() = dt("2026-12-15T09:30");
+        assert!(e.store.record_penalty_if_due().unwrap());
+        assert_eq!(penalties(&e), 2);
+    }
+
+    #[test]
+    fn three_days_late_records_nothing() {
+        let mut e = activity_env();
+        *e.clock.lock().unwrap() = dt("2026-12-14T09:30");
+        late_task(&mut e, "2026-12-11");
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        // A finished task does not count, however late.
+        let mut i = input("済");
+        i.due = Some(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
+        e.store.add_task(INBOX, i).unwrap();
+        e.store.complete_task(INBOX, 2, true).unwrap();
+        assert_eq!(penalties(&e), 0);
+        assert!(!e.store.record_penalty_if_due().unwrap());
+    }
+
+    #[test]
+    fn no_penalty_on_a_day_off_or_during_vacation_or_without_karma_or_device() {
+        let mut e = activity_env();
+        late_task(&mut e, "2026-12-01");
+        *e.clock.lock().unwrap() = dt("2026-12-13T09:30"); // Sunday, a day off
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        *e.clock.lock().unwrap() = dt("2026-12-14T09:30");
+        let base = e.store.productivity_settings();
+        let mut s = base.clone();
+        s.vacation = true;
+        e.store.set_productivity_settings(s).unwrap();
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        let mut s = base.clone();
+        s.karma = false;
+        e.store.set_productivity_settings(s).unwrap();
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        e.store.set_productivity_settings(base).unwrap();
+        e.store.set_activity_device(None);
+        assert!(!e.store.record_penalty_if_due().unwrap());
+        e.store.set_activity_device(Some("dev-a".into()));
+        assert!(e.store.record_penalty_if_due().unwrap());
+        assert_eq!(penalties(&e), 1);
     }
 
     #[test]

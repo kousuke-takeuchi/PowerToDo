@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod comments;
 pub mod docs;
 pub mod notify_check;
+pub mod productivity;
 pub mod saver;
 pub mod sync;
 pub mod update;
@@ -133,6 +134,12 @@ impl AppState {
         self.lock_store()
             .as_ref()
             .map(|s| (s.all_tasks(), s.settings(), s.paths().data_dir.clone()))
+    }
+
+    /// The scheduler's daily late-task penalty (store lock taken and released). `None` while no
+    /// data folder is open.
+    pub(crate) fn record_penalty_if_due(&self) -> Option<AppResult<bool>> {
+        self.lock_store().as_ref().map(|s| s.record_penalty_if_due())
     }
 
     /// Whether the app icon shows the task count (this device's setting).
