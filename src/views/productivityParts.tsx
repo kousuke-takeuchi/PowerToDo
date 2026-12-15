@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, Medal, Trophy } from "lucide-react";
 import { isImeKey } from "../app/keys";
 import { agoLabel, barLabel, barMax, bestLine, clampGoal, itemLabel, itemPoints, jaDate, LEVELS, levelLine, levelProgress, levelRange, nextLevelLine, partsLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "../app/productivity";
@@ -129,6 +129,7 @@ export function LevelMark({ level, size = 28 }: { level: number; size?: number }
 /** `gutter`: the side margin of the rows (the iPhone sheet has its own padding). `initialOpenDays`: stories, days whose breakdown starts open. */
 export function LevelsPane({ karma, today, gutter = 16, initialOpenDays = [] }: { karma: Karma; today: string; gutter?: number; initialOpenDays?: string[] }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(initialOpenDays));
+  const listId = useId();
   const toggle = (date: string) =>
     setOpen((was) => {
       const next = new Set(was);
@@ -161,18 +162,19 @@ export function LevelsPane({ karma, today, gutter = 16, initialOpenDays = [] }: 
             <button
               type="button"
               aria-expanded={isOpen}
+              aria-controls={`${listId}-${u.date}`}
               onClick={() => toggle(u.date)}
               style={{ display: "flex", alignItems: "center", width: `calc(100% - ${2 * gutter}px)`, margin: `0 ${gutter}px`, padding: "8px 0", border: 0, borderBottom: isOpen ? "none" : "1px solid var(--color-border)", background: "none", fontFamily: "var(--font-body)", color: "inherit", textAlign: "left", cursor: "pointer" }}
             >
-              <div>
-                <div style={{ fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{u.points}</div>
-                <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{agoLabel(u.date, today)}</div>
-              </div>
-              <div style={{ marginLeft: "auto", fontSize: 14, fontWeight: 600, color: u.change < 0 ? "var(--color-danger)" : "var(--color-success)" }}>{signed(u.change)}</div>
+              <span style={{ display: "block" }}>
+                <span style={{ display: "block", fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{u.points}</span>
+                <span style={{ display: "block", fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{agoLabel(u.date, today)}</span>
+              </span>
+              <span style={{ marginLeft: "auto", fontSize: 14, fontWeight: 600, color: u.change < 0 ? "var(--color-danger)" : "var(--color-success)" }}>{signed(u.change)}</span>
               <span style={{ marginLeft: 8, display: "grid", placeItems: "center", color: "var(--color-text-muted)" }}>{isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
             </button>
             {isOpen && (
-              <div style={{ margin: `0 ${gutter}px`, padding: "2px 0 8px 14px", borderBottom: "1px solid var(--color-border)" }}>
+              <div id={`${listId}-${u.date}`} style={{ margin: `0 ${gutter}px`, padding: "2px 0 8px 14px", borderBottom: "1px solid var(--color-border)" }}>
                 {u.items.map((it, j) => {
                   const sub = partsLine(it);
                   return (
