@@ -24,6 +24,8 @@ export type MobileProductivityProps = {
   initialTab?: ProductivityTab;
   /** Stories: the points rule opens at once. */
   initialRules?: boolean;
+  /** Stories: days of 「前回の更新」 whose breakdown starts open. */
+  initialOpenDays?: string[];
 };
 
 const roundButton = (label: string, onClick: () => void, icon: React.ReactNode, accent = false) => {
@@ -144,7 +146,7 @@ function Rules() {
  * M-19 / M-20 / M-21 生産性 (D-19 の iPhone 版)。一つのシートの中で、集計 (1日 / 1週間 / カルマ)、設定、カルマ レベルを切り替える。
  * 「ⓘ」は PowerToDo の点の決まりを小さなシートで開く。設定は変えるたびに保存する。集計の取得は親 (MobileMain) の仕事。
  */
-export function MobileProductivity({ open, summary, settings, projects, today, onSettingsChange, onClose, initialPane = "summary", initialTab = "day", initialRules = false }: MobileProductivityProps) {
+export function MobileProductivity({ open, summary, settings, projects, today, onSettingsChange, onClose, initialPane = "summary", initialTab = "day", initialRules = false, initialOpenDays }: MobileProductivityProps) {
   const [pane, setPane] = useState<MobileProductivityPane>(initialPane);
   const [tab, setTab] = useState<ProductivityTab>(initialTab);
   const [rules, setRules] = useState(initialRules);
@@ -175,7 +177,7 @@ export function MobileProductivity({ open, summary, settings, projects, today, o
     leading = roundButton("戻る", back, <ChevronLeft size={18} />);
     trailing = roundButton("点の決まり", () => setRules(true), <Info size={18} />);
     body = (
-      <LevelsPane karma={karma} today={today} gutter={0} />
+      <LevelsPane karma={karma} today={today} gutter={0} initialOpenDays={initialOpenDays} />
     );
   } else {
     leading = (

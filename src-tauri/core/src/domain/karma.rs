@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 
 use crate::store::activity::{Entry, Op};
@@ -23,12 +23,79 @@ pub const DAY_BONUS: i64 = 5;
 pub const WEEK_BONUS: i64 = 20;
 pub const PENALTY: i64 = 30;
 
+/// The parts of a completion's points: 1, weight (unset = 1), 1 when on time, one per 30
+/// minutes of estimate (at most 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Parts {
+    pub base: i64,
+    pub weight: i64,
+    pub on_time: i64,
+    pub estimate: i64,
+}
+
+impl Parts {
+    pub fn total(&self) -> i64 {
+        self.base + self.weight + self.on_time + self.estimate
+    }
+}
+
+pub fn parts_for(e: &Entry) -> Parts {
+    Parts {
+        base: 1,
+        weight: i64::from(e.weight.unwrap_or(1)),
+        on_time: i64::from(e.on_time.unwrap_or(false)),
+        estimate: i64::from((e.estimate.unwrap_or(0) / 30).min(4)),
+    }
+}
+
 /// 1 + weight (unset = 1) + 1 when on time + one per 30 minutes of estimate (at most 4).
 pub fn points_for(e: &Entry) -> i64 {
-    let weight = i64::from(e.weight.unwrap_or(1));
-    let on_time = i64::from(e.on_time.unwrap_or(false));
-    let estimate = i64::from((e.estimate.unwrap_or(0) / 30).min(4));
-    1 + weight + on_time + estimate
+    parts_for(e).total()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemKind {
+    Task,
+    DayGoal,
+    WeekGoal,
+    Penalty,
+    /// What the floor at 0 kept: the change minus the sum of the other items.
+    Floor,
+}
+
+/// One line of a day's breakdown. `title` is for tasks only. `parts` is `Some` for a task on
+/// a working day, `None` for a task on a day off (0 points) and for every other kind.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub kind: ItemKind,
+    pub points: i64,
+    pub title: Option<String>,
+    pub parts: Option<Parts>,
+}
+
+impl Item {
+    fn line(kind: ItemKind, points: i64) -> Self {
+        Item {
+            kind,
+            points,
+            title: None,
+            parts: None,
+        }
+    }
+}
+
+/// A day whose points changed: points at the end of the day, the change, and its items
+/// (they add up to `change`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Update {
+    pub date: NaiveDate,
+    pub points: i64,
+    pub change: i64,
+    pub items: Vec<Item>,
 }
 
 /// `best_from`/`best_to` are days for the daily streak and week start dates for the weekly one.
@@ -59,8 +126,8 @@ pub struct Karma {
     pub to_next: Option<i64>,
     /// End-of-day points, last 7 days, oldest first.
     pub trend: Vec<(NaiveDate, i64)>,
-    /// (date, points at end of day, change), newest first, last 14 days with a change.
-    pub updates: Vec<(NaiveDate, i64, i64)>,
+    /// Newest first, last 14 days with a change.
+    pub updates: Vec<Update>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -287,20 +354,12 @@ pub fn summarize(
 
     let mut counts = vec![0u32; n];
     let mut projects: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); n];
-    let mut base_points = vec![0i64; n];
     for e in &done {
         if let Some(i) = index(e.at.date()) {
             counts[i] += 1;
             *projects[i]
                 .entry(e.project.clone().unwrap_or_default())
                 .or_default() += 1;
-            base_points[i] += points_for(e);
-        }
-    }
-    let mut penalties = vec![0i64; n];
-    for e in entries.iter().filter(|e| e.op == Op::Penalty) {
-        if let Some(i) = index(e.at.date()) {
-            penalties[i] += 1;
         }
     }
     let vacation = vacation_days(entries, &dates);
@@ -330,16 +389,45 @@ pub fn summarize(
     }
 
     let karma = s.karma.then(|| {
-        let mut delta = vec![0i64; n];
+        // Each day's items; the day's change before the floor is their sum.
+        let mut timed: Vec<Vec<(NaiveDateTime, Item)>> = vec![Vec::new(); n];
+        for e in &done {
+            if let Some(i) = index(e.at.date()) {
+                let (points, parts) = if off[i] {
+                    (0, None)
+                } else {
+                    let p = parts_for(e);
+                    (p.total(), Some(p))
+                };
+                timed[i].push((
+                    e.at,
+                    Item {
+                        kind: ItemKind::Task,
+                        points,
+                        title: e.title.clone(),
+                        parts,
+                    },
+                ));
+            }
+        }
+        for e in entries.iter().filter(|e| e.op == Op::Penalty) {
+            if let Some(i) = index(e.at.date())
+                && !off[i]
+                && !vacation[i]
+            {
+                timed[i].push((e.at, Item::line(ItemKind::Penalty, -PENALTY)));
+            }
+        }
+        let mut items: Vec<Vec<Item>> = timed
+            .into_iter()
+            .map(|mut day| {
+                day.sort_by_key(|(at, _)| *at); // stable: same minute keeps log order
+                day.into_iter().map(|(_, item)| item).collect()
+            })
+            .collect();
         for i in 0..n {
-            if !off[i] {
-                delta[i] += base_points[i];
-                if s.daily_goal > 0 && counts[i] >= s.daily_goal {
-                    delta[i] += DAY_BONUS;
-                }
-                if !vacation[i] {
-                    delta[i] -= PENALTY * penalties[i];
-                }
+            if !off[i] && s.daily_goal > 0 && counts[i] >= s.daily_goal {
+                items[i].push(Item::line(ItemKind::DayGoal, DAY_BONUS));
             }
         }
         // The week bonus lands on the last day of a finished week that met its goal.
@@ -347,10 +435,14 @@ pub fn summarize(
             let last = *ws + Duration::days(6);
             if s.weekly_goal > 0 && *count >= s.weekly_goal && last <= today {
                 if let Some(i) = index(last) {
-                    delta[i] += WEEK_BONUS;
+                    items[i].push(Item::line(ItemKind::WeekGoal, WEEK_BONUS));
                 }
             }
         }
+        let delta: Vec<i64> = items
+            .iter()
+            .map(|day| day.iter().map(|i| i.points).sum())
+            .collect();
         let mut totals = vec![0i64; n];
         let mut running = 0i64;
         for i in 0..n {
@@ -370,7 +462,20 @@ pub fn summarize(
                 let d = today - Duration::days(k);
                 let i = index(d)?;
                 let before = if i > 0 { totals[i - 1] } else { 0 };
-                (totals[i] != before).then_some((d, totals[i], totals[i] - before))
+                let change = totals[i] - before;
+                if change == 0 {
+                    return None;
+                }
+                let mut day = items[i].clone();
+                if change != delta[i] {
+                    day.push(Item::line(ItemKind::Floor, change - delta[i]));
+                }
+                Some(Update {
+                    date: d,
+                    points: totals[i],
+                    change,
+                    items: day,
+                })
             })
             .collect();
         let (level, name, next) = level_of(points);
@@ -488,6 +593,132 @@ mod tests {
             weekly_goal: 0,
             ..s()
         }
+    }
+
+    /// The updates as (date, points, change), for tests that do not look at the items.
+    fn short(k: &Karma) -> Vec<(NaiveDate, i64, i64)> {
+        k.updates
+            .iter()
+            .map(|u| (u.date, u.points, u.change))
+            .collect()
+    }
+
+    fn task(points: i64, parts: Option<(i64, i64, i64, i64)>) -> Item {
+        Item {
+            kind: ItemKind::Task,
+            points,
+            title: Some("t".into()),
+            parts: parts.map(|(base, weight, on_time, estimate)| Parts {
+                base,
+                weight,
+                on_time,
+                estimate,
+            }),
+        }
+    }
+
+    fn line(kind: ItemKind, points: i64) -> Item {
+        Item {
+            kind,
+            points,
+            title: None,
+            parts: None,
+        }
+    }
+
+    fn sums_match(k: &Karma) {
+        for u in &k.updates {
+            let sum: i64 = u.items.iter().map(|i| i.points).sum();
+            assert_eq!(sum, u.change, "items of {} add up to the change", u.date);
+        }
+    }
+
+    #[test]
+    fn breakdown_lists_the_day_in_time_order() {
+        // Tue 12-01: 15:00 weight 3, due that day, 60 min -> 1 + 3 + 1 + 2 = 7; 09:00 plain -> 2.
+        let late = done(
+            "2026-12-01T15:00",
+            "仕事",
+            Some(3),
+            Some(60),
+            Some("2026-12-01"),
+        );
+        let early = plain("2026-12-01T09:00");
+        let k = summarize(&[late, early], &no_goals(), "mon", day("2026-12-01"))
+            .karma
+            .unwrap();
+        assert_eq!(short(&k), vec![(day("2026-12-01"), 9, 9)]);
+        assert_eq!(
+            k.updates[0].items,
+            vec![task(2, Some((1, 1, 0, 0))), task(7, Some((1, 3, 1, 2)))]
+        );
+    }
+
+    #[test]
+    fn breakdown_day_off_task_is_zero_and_the_week_bonus_is_listed() {
+        // Mon 12-07 .. Fri 12-11 one completion each, and one on Sun 12-13 (a day off).
+        // Daily goal 1, weekly goal 5.
+        let mut e: Vec<Entry> = (7..=11)
+            .map(|d| plain(&format!("2026-12-{d:02}T10:00")))
+            .collect();
+        e.push(plain("2026-12-13T10:00"));
+        let st = ProductivitySettings {
+            daily_goal: 1,
+            weekly_goal: 5,
+            ..s()
+        };
+        let k = summarize(&e, &st, "mon", day("2026-12-14")).karma.unwrap();
+        sums_match(&k);
+        let sun = &k.updates[0];
+        assert_eq!((sun.date, sun.change), (day("2026-12-13"), 20));
+        assert_eq!(sun.items, vec![task(0, None), line(ItemKind::WeekGoal, 20)]);
+        let fri = &k.updates[1];
+        assert_eq!((fri.date, fri.change), (day("2026-12-11"), 7));
+        assert_eq!(
+            fri.items,
+            vec![task(2, Some((1, 1, 0, 0))), line(ItemKind::DayGoal, 5)]
+        );
+    }
+
+    #[test]
+    fn breakdown_penalty_and_floor_add_up_to_the_change() {
+        // Tue 12-01: 5 completions = 10. Fri 12-04 penalty: 10 - 30 stops at 0 (change -10).
+        // Sat 12-05 penalty: a day off, not applied, so no update that day.
+        let mut e: Vec<Entry> = (0..5).map(|_| plain("2026-12-01T10:00")).collect();
+        e.push(Entry::penalty(at("2026-12-04T09:00"), "dev"));
+        e.push(Entry::penalty(at("2026-12-05T09:00"), "dev"));
+        let k = summarize(&e, &no_goals(), "mon", day("2026-12-14"))
+            .karma
+            .unwrap();
+        sums_match(&k);
+        assert_eq!(
+            short(&k),
+            vec![(day("2026-12-04"), 0, -10), (day("2026-12-01"), 10, 10)]
+        );
+        assert_eq!(
+            k.updates[0].items,
+            vec![line(ItemKind::Penalty, -30), line(ItemKind::Floor, 20)]
+        );
+        assert_eq!(k.updates[1].items.len(), 5);
+    }
+
+    #[test]
+    fn breakdown_leaves_out_an_undone_completion() {
+        let a = plain("2026-12-01T09:00");
+        let b = plain("2026-12-01T10:00");
+        let u = undo_of(&b, "u1");
+        let k = summarize(&[a, b, u], &no_goals(), "mon", day("2026-12-01"))
+            .karma
+            .unwrap();
+        assert_eq!(k.updates[0].items, vec![task(2, Some((1, 1, 0, 0)))]);
+    }
+
+    #[test]
+    fn parts_serialize_in_camel_case() {
+        let json = serde_json::to_value(task(3, Some((1, 1, 1, 0)))).unwrap();
+        assert_eq!(json["kind"], "task");
+        assert_eq!(json["parts"]["onTime"], 1);
+        assert_eq!(serde_json::to_value(ItemKind::DayGoal).unwrap(), "dayGoal");
     }
 
     #[test]
@@ -699,8 +930,9 @@ mod tests {
         let k = summarize(&e, &no_goals(), "mon", today).karma.unwrap();
         assert_eq!(k.points, 10);
         // The Friday change is -30 (40 -> 10); Tuesday 12-01 is the first change (0 -> 40).
-        assert_eq!(k.updates[0], (day("2026-12-04"), 10, -30));
-        assert_eq!(k.updates[1], (day("2026-12-01"), 40, 40));
+        assert_eq!(short(&k)[0], (day("2026-12-04"), 10, -30));
+        assert_eq!(short(&k)[1], (day("2026-12-01"), 40, 40));
+        sums_match(&k);
     }
 
     #[test]
@@ -731,7 +963,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            k.updates,
+            short(&k),
             vec![
                 (day("2026-12-13"), 55, 20),
                 (day("2026-12-11"), 35, 7),
@@ -741,6 +973,7 @@ mod tests {
                 (day("2026-12-07"), 7, 7),
             ]
         );
+        sums_match(&k);
         // Seen on Fri 12-11 the week is not over: no weekly bonus yet, 35.
         let r = summarize(&e, &st, "mon", day("2026-12-11"));
         assert_eq!(r.karma.unwrap().points, 35);

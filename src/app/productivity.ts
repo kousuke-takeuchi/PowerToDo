@@ -1,5 +1,5 @@
 /** Pure helpers of the productivity screens (desktop D-19, iPhone M-19 to M-21). Tested with node --test. */
-import type { Bar, Karma, ProductivitySettings, ProductivitySummary, Streak } from "../types/model";
+import type { Bar, Karma, KarmaItem, ProductivitySettings, ProductivitySummary, Streak } from "../types/model";
 
 /** Monday first, as the 休日 buttons; `daysOff` holds 1 (Monday) to 7 (Sunday). */
 export const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
@@ -94,6 +94,36 @@ export function levelLine(k: Karma): string {
 /** 「+5」 / 「-30」 for the 前回の更新 rows. */
 export function signed(n: number): string {
   return n > 0 ? `+${n}` : String(n);
+}
+
+/** The left text of a breakdown line. A task without a name in the log shows 「タスク」. */
+export function itemLabel(it: KarmaItem): string {
+  switch (it.kind) {
+    case "task":
+      return it.title || "タスク";
+    case "dayGoal":
+      return "1日のゴール達成";
+    case "weekGoal":
+      return "1週間のゴール達成";
+    case "penalty":
+      return "期限切れの減点";
+    case "floor":
+      return "0 で止まった分";
+  }
+}
+
+/** The small line under a task: 「基本 1・重さ 2・期限どおり 1・見積もり 2」 (0 parts left out), 「休みの日」 on a day off; null for other kinds. */
+export function partsLine(it: KarmaItem): string | null {
+  if (it.kind !== "task") return null;
+  if (!it.parts) return "休みの日";
+  const p = it.parts;
+  const parts: [string, number][] = [["基本", p.base], ["重さ", p.weight], ["期限どおり", p.onTime], ["見積もり", p.estimate]];
+  return parts.filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n}`).join("・");
+}
+
+/** 「+6」 / 「+0」 / 「-30」 for the breakdown lines (always signed). */
+export function itemPoints(n: number): string {
+  return n >= 0 ? `+${n}` : String(n);
 }
 
 /** `daysOff` with weekday `day` (1 = Monday .. 7 = Sunday) switched; sorted, no duplicates. */

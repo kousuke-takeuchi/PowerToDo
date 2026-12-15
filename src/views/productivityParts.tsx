@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Medal, Trophy } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Medal, Trophy } from "lucide-react";
 import { isImeKey } from "../app/keys";
-import { agoLabel, barLabel, barMax, bestLine, clampGoal, jaDate, LEVELS, levelLine, levelProgress, levelRange, nextLevelLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "../app/productivity";
+import { agoLabel, barLabel, barMax, bestLine, clampGoal, itemLabel, itemPoints, jaDate, LEVELS, levelLine, levelProgress, levelRange, nextLevelLine, partsLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "../app/productivity";
 import { Segmented } from "../components/Segmented";
 import { Switch } from "../components/Switch";
 import type { Bar, Karma, ProductivitySettings, ProductivitySummary } from "../types/model";
@@ -126,8 +126,16 @@ export function LevelMark({ level, size = 28 }: { level: number; size?: number }
   );
 }
 
-/** `gutter`: the side margin of the rows (the iPhone sheet has its own padding). */
-export function LevelsPane({ karma, today, gutter = 16 }: { karma: Karma; today: string; gutter?: number }) {
+/** `gutter`: the side margin of the rows (the iPhone sheet has its own padding). `initialOpenDays`: stories, days whose breakdown starts open. */
+export function LevelsPane({ karma, today, gutter = 16, initialOpenDays = [] }: { karma: Karma; today: string; gutter?: number; initialOpenDays?: string[] }) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set(initialOpenDays));
+  const toggle = (date: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (next.has(date)) next.delete(date);
+      else next.add(date);
+      return next;
+    });
   return (
     <div style={{ paddingBottom: 16 }}>
       {LEVELS.map(([, name], i) => {
@@ -146,15 +154,42 @@ export function LevelsPane({ karma, today, gutter = 16 }: { karma: Karma; today:
         );
       })}
       <h3 style={{ margin: `22px ${gutter}px 6px`, fontSize: 15, lineHeight: "22px", fontWeight: 600, color: "var(--color-text-secondary)" }}>前回の更新</h3>
-      {karma.updates.map(([date, points, change]) => (
-        <div key={date} style={{ display: "flex", alignItems: "center", margin: `0 ${gutter}px`, padding: "8px 0", borderBottom: "1px solid var(--color-border)" }}>
-          <div>
-            <div style={{ fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{points}</div>
-            <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{agoLabel(date, today)}</div>
+      {karma.updates.map((u) => {
+        const isOpen = open.has(u.date);
+        return (
+          <div key={u.date}>
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => toggle(u.date)}
+              style={{ display: "flex", alignItems: "center", width: `calc(100% - ${2 * gutter}px)`, margin: `0 ${gutter}px`, padding: "8px 0", border: 0, borderBottom: isOpen ? "none" : "1px solid var(--color-border)", background: "none", fontFamily: "var(--font-body)", color: "inherit", textAlign: "left", cursor: "pointer" }}
+            >
+              <div>
+                <div style={{ fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{u.points}</div>
+                <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{agoLabel(u.date, today)}</div>
+              </div>
+              <div style={{ marginLeft: "auto", fontSize: 14, fontWeight: 600, color: u.change < 0 ? "var(--color-danger)" : "var(--color-success)" }}>{signed(u.change)}</div>
+              <span style={{ marginLeft: 8, display: "grid", placeItems: "center", color: "var(--color-text-muted)" }}>{isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
+            </button>
+            {isOpen && (
+              <div style={{ margin: `0 ${gutter}px`, padding: "2px 0 8px 14px", borderBottom: "1px solid var(--color-border)" }}>
+                {u.items.map((it, j) => {
+                  const sub = partsLine(it);
+                  return (
+                    <div key={j} style={{ display: "flex", alignItems: "flex-start", padding: "6px 0" }}>
+                      <div>
+                        <div style={{ fontSize: 14, lineHeight: "20px" }}>{itemLabel(it)}</div>
+                        {sub && <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{sub}</div>}
+                      </div>
+                      <div style={{ marginLeft: "auto", paddingLeft: 12, fontSize: 14, lineHeight: "20px", fontWeight: 600, color: it.points < 0 ? "var(--color-danger)" : "var(--color-text-primary)" }}>{itemPoints(it.points)}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div style={{ marginLeft: "auto", fontSize: 14, fontWeight: 600, color: change < 0 ? "var(--color-danger)" : "var(--color-success)" }}>{signed(change)}</div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -32,6 +32,7 @@ export const Week: Story = { name: "1週間", args: { initialTab: "week" } };
 export const Karma: Story = { name: "カルマ", args: { initialTab: "karma" } };
 export const Settings: Story = { name: "設定", args: { initialPane: "settings" } };
 export const Levels: Story = { name: "カルマ レベル", args: { initialPane: "levels" } };
+export const LevelsBreakdown: Story = { name: "カルマ レベル (内訳)", args: { initialPane: "levels", initialOpenDays: ["2026-12-13"] } };
 export const KarmaOff: Story = { name: "カルマを使用しない", args: { summary: { ...summary, karma: null }, settings: { ...settings, karma: false } } };
 
 /** The settings change at once, as in the app. */
