@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod comments;
 pub mod docs;
 pub mod notify_check;
+pub mod productivity;
 pub mod saver;
 pub mod sync;
 pub mod update;
@@ -133,6 +134,12 @@ impl AppState {
         self.lock_store()
             .as_ref()
             .map(|s| (s.all_tasks(), s.settings(), s.paths().data_dir.clone()))
+    }
+
+    /// The scheduler's daily late-task penalty (store lock taken and released). `None` while no
+    /// data folder is open.
+    pub(crate) fn record_penalty_if_due(&self) -> Option<AppResult<bool>> {
+        self.lock_store().as_ref().map(|s| s.record_penalty_if_due())
     }
 
     /// Whether the app icon shows the task count (this device's setting).
@@ -706,6 +713,12 @@ impl SyncHost for TauriSyncHost {
         attachments::emit_attachments_changed(&self.app, files.to_vec());
     }
 
+    fn activity_changed(&self, files: &[String]) {
+        let _ = self
+            .app
+            .emit("activity-changed", serde_json::json!({ "files": files }));
+    }
+
     fn projects_reloaded(&self, names: &[String]) {
         emit_changed(&self.app, names, ChangeReason::Sync);
         #[cfg(target_os = "ios")]
@@ -858,9 +871,19 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
         return Ok(state_dto(store.as_ref(), None));
     }
     let loaded = match AppSettings::load(&state.app_data_dir) {
-        Ok(s) => s,
+        Ok(mut s) => {
+            if s.ensure_device_id() {
+                // Kept for the next start; a failure only means a new id next time.
+                if let Err(e) = s.save(&state.app_data_dir) {
+                    eprintln!("device id not saved: {e}");
+                }
+            }
+            s
+        }
         Err(e) => {
-            // Treated as a first run; the file is replaced when a folder is chosen.
+            // Treated as a first run; the file is replaced when a folder is chosen. It is not
+            // saved here (that would overwrite a file the user may repair), so this run has no
+            // device id and writes no activity log.
             eprintln!("settings.json ignored: {e}");
             AppSettings::default()
         }
@@ -880,7 +903,8 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
         return Ok(state_dto(None, None));
     };
     match ProjectStore::open(Paths::new(dir.clone()), now, false) {
-        Ok(opened) => {
+        Ok(mut opened) => {
+            attach_activity(&mut opened, state.lock_settings().device_id.clone());
             *store = Some(opened);
             Ok(state_dto(store.as_ref(), None))
         }
@@ -889,6 +913,15 @@ pub fn startup_in(state: &AppState, fixed_dir: Option<&Path>) -> AppResult<AppSt
             Some(format!("データフォルダが見つかりません: {}", dir.display())),
         )),
         Err(e) => Err(e),
+    }
+}
+
+/// Makes the store log completions under this device, and imports the completions the
+/// workbooks already hold the first time. A failure is logged and never stops the app.
+fn attach_activity(store: &mut ProjectStore, device: Option<String>) {
+    store.set_activity_device(device);
+    if let Err(e) = store.import_activity_once() {
+        eprintln!("activity import failed: {e}");
     }
 }
 
@@ -962,7 +995,8 @@ pub fn switch_data_dir(state: &AppState, path: &str) -> AppResult<AppStateDto> {
             return Err(e);
         }
     }
-    let opened = ProjectStore::open(Paths::new(dir.clone()), now, true)?;
+    let mut opened = ProjectStore::open(Paths::new(dir.clone()), now, true)?;
+    attach_activity(&mut opened, state.lock_settings().device_id.clone());
     // Only the data folder changes; the sync settings stay (taken under the writers' lock, so a
     // sync settings write cannot slip in between and be undone).
     let _writer = state.sync_rt.lock_settings_write();

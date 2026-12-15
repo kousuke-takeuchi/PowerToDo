@@ -7,7 +7,7 @@
 //! | ラベル | 名前 / 色 / 並び順 |
 //! | フィルター | 名前 / クエリ / 並び順 (written empty; not read yet) |
 //! | 祝日 | 日付 / 名称 |
-//! | 設定 | キー / 値 (表示名, 週の開始, タイムゾーン, 既定リマインダー, 時刻なしの通知時刻, 閉じたときトレイに残す, 通知) |
+//! | 設定 | キー / 値 (表示名, 週の開始, タイムゾーン, 既定リマインダー, 時刻なしの通知時刻, 閉じたときトレイに残す, 通知, カルマを使用, 1日のゴール, 1週間のゴール, 目標達成のお祝い, 休みの曜日, バケーションモード) |
 //!
 //! Colors are the CSS variable strings the UI uses (e.g. `var(--color-priority-2)`); お気に入り
 //! and 受信トレイ are TRUE / FALSE cells. Sheets and columns are located by name, so a missing
@@ -61,6 +61,16 @@ const KEY_NOTIFY_TIME: &str = "時刻なしの通知時刻";
 const KEY_KEEP_IN_TRAY: &str = "閉じたときトレイに残す";
 const KEY_NOTIFICATIONS: &str = "通知";
 const NONE_WORD: &str = "なし";
+const KEY_KARMA: &str = "カルマを使用";
+const KEY_DAILY_GOAL: &str = "1日のゴール";
+const KEY_WEEKLY_GOAL: &str = "1週間のゴール";
+const KEY_CELEBRATE: &str = "目標達成のお祝い";
+const KEY_DAYS_OFF: &str = "休みの曜日";
+const KEY_VACATION: &str = "バケーションモード";
+
+/// Weekday names of 休みの曜日, Monday first (1 = Monday .. 7 = Sunday).
+const WEEKDAY_NAMES: [char; 7] = ['月', '火', '水', '木', '金', '土', '日'];
+
 const YES: &str = "はい";
 const NO: &str = "いいえ";
 
@@ -103,6 +113,72 @@ impl Settings {
     }
 }
 
+/// Karma and goal settings, shared by all devices through the 設定 sheet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductivitySettings {
+    /// 「カルマを使用」
+    pub karma: bool,
+    /// Tasks per day; 0 = off.
+    pub daily_goal: u32,
+    /// Tasks per week; 0 = off.
+    pub weekly_goal: u32,
+    /// 「目標達成のお祝い」
+    pub celebrate: bool,
+    /// Weekdays off, 1 = Monday .. 7 = Sunday; sorted, no duplicates.
+    pub days_off: Vec<u8>,
+    pub vacation: bool,
+}
+
+impl Default for ProductivitySettings {
+    fn default() -> Self {
+        ProductivitySettings {
+            karma: true,
+            daily_goal: 5,
+            weekly_goal: 25,
+            celebrate: true,
+            days_off: vec![6, 7],
+            vacation: false,
+        }
+    }
+}
+
+/// `土,日` -> `[6, 7]`. Unreadable parts are dropped; `None` when a non-empty value has no
+/// readable part at all.
+fn parse_days_off(value: &str) -> Option<Vec<u8>> {
+    let mut days: Vec<u8> = value
+        .split([',', '、'])
+        .filter_map(|t| {
+            let mut chars = t.trim().chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            WEEKDAY_NAMES
+                .iter()
+                .position(|w| *w == c)
+                .map(|i| i as u8 + 1)
+        })
+        .collect();
+    days.sort_unstable();
+    days.dedup();
+    (value.is_empty() || !days.is_empty()).then_some(days)
+}
+
+fn days_off_text(days: &[u8]) -> String {
+    let mut days: Vec<u8> = days
+        .iter()
+        .copied()
+        .filter(|d| (1..=7).contains(d))
+        .collect();
+    days.sort_unstable();
+    days.dedup();
+    days.iter()
+        .map(|d| WEEKDAY_NAMES[*d as usize - 1].to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommonBook {
     pub projects: Vec<Project>,
@@ -115,6 +191,7 @@ pub struct CommonBook {
     /// dated rows.
     pub unparsed_holidays: Vec<Vec<RawCell>>,
     pub settings: Settings,
+    pub productivity: ProductivitySettings,
     /// 設定 rows whose key this version does not know, in sheet order.
     pub extra_settings: Vec<(String, String)>,
     /// プロジェクト columns this version does not know, in sheet order.
@@ -143,6 +220,7 @@ impl CommonBook {
             holidays: Vec::new(),
             holiday_names: BTreeMap::new(),
             settings: Settings::default_for_user(),
+            productivity: ProductivitySettings::default(),
             unparsed_holidays: Vec::new(),
             extra_settings: Vec::new(),
             project_columns: Vec::new(),
@@ -397,6 +475,7 @@ pub fn read_common_book(path: &Path) -> AppResult<CommonBook> {
     holidays.dedup();
 
     let mut settings = Settings::default_for_user();
+    let mut productivity = ProductivitySettings::default();
     let mut extra_settings: Vec<(String, String)> = Vec::new();
     for (r, _) in sheet_rows(&mut wb, SHEET_SETTINGS, SETTINGS_HEADERS)?.rows {
         let key = cells::text(&r[0]).trim().to_string();
@@ -425,8 +504,30 @@ pub fn read_common_book(path: &Path) -> AppResult<CommonBook> {
             KEY_NOTIFICATIONS if matches!(value.as_str(), YES | NO) => {
                 settings.notifications = value == YES;
             }
+            KEY_KARMA if matches!(value.as_str(), YES | NO) => productivity.karma = value == YES,
+            KEY_CELEBRATE if matches!(value.as_str(), YES | NO) => {
+                productivity.celebrate = value == YES;
+            }
+            KEY_VACATION if matches!(value.as_str(), YES | NO) => {
+                productivity.vacation = value == YES;
+            }
+            KEY_DAILY_GOAL => {
+                if let Ok(n) = value.parse() {
+                    productivity.daily_goal = n;
+                }
+            }
+            KEY_WEEKLY_GOAL => {
+                if let Ok(n) = value.parse() {
+                    productivity.weekly_goal = n;
+                }
+            }
+            KEY_DAYS_OFF => {
+                if let Some(days) = parse_days_off(&value) {
+                    productivity.days_off = days;
+                }
+            }
             KEY_DISPLAY_NAME | KEY_WEEK_START | KEY_TIMEZONE | KEY_DEFAULT_REMINDER
-            | KEY_KEEP_IN_TRAY | KEY_NOTIFICATIONS => {}
+            | KEY_KEEP_IN_TRAY | KEY_NOTIFICATIONS | KEY_KARMA | KEY_CELEBRATE | KEY_VACATION => {}
             _ if extra_settings.iter().any(|(k, _)| *k == key) => {}
             _ => extra_settings.push((key, value)),
         }
@@ -439,6 +540,7 @@ pub fn read_common_book(path: &Path) -> AppResult<CommonBook> {
         holiday_names,
         unparsed_holidays,
         settings,
+        productivity,
         extra_settings,
         project_columns,
         project_extra,
@@ -567,6 +669,10 @@ fn build_workbook(book: &CommonBook) -> Result<Workbook, XlsxError> {
     let s = &book.settings;
     let notify_time = s.notify_time.format("%H:%M").to_string();
     let yes_no = |b: bool| if b { YES } else { NO };
+    let p = &book.productivity;
+    let daily_goal = p.daily_goal.to_string();
+    let weekly_goal = p.weekly_goal.to_string();
+    let days_off = days_off_text(&p.days_off);
     let known = [
         (KEY_DISPLAY_NAME, s.display_name.as_str()),
         (KEY_WEEK_START, s.week_start.as_str()),
@@ -578,6 +684,12 @@ fn build_workbook(book: &CommonBook) -> Result<Workbook, XlsxError> {
         (KEY_NOTIFY_TIME, notify_time.as_str()),
         (KEY_KEEP_IN_TRAY, yes_no(s.keep_in_tray)),
         (KEY_NOTIFICATIONS, yes_no(s.notifications)),
+        (KEY_KARMA, yes_no(p.karma)),
+        (KEY_DAILY_GOAL, daily_goal.as_str()),
+        (KEY_WEEKLY_GOAL, weekly_goal.as_str()),
+        (KEY_CELEBRATE, yes_no(p.celebrate)),
+        (KEY_DAYS_OFF, days_off.as_str()),
+        (KEY_VACATION, yes_no(p.vacation)),
     ];
     let extra = book
         .extra_settings
@@ -927,6 +1039,75 @@ mod tests {
         let back = read_common_book(&path).unwrap();
         assert_eq!(back.settings, book.settings);
         assert!(back.extra_settings.is_empty());
+    }
+
+    fn book_with_settings_rows(rows: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(COMMON_FILE);
+        let mut wb = Workbook::new();
+        let ws = wb.add_worksheet();
+        header(ws, "設定", &["キー", "値"]);
+        for (i, (k, v)) in rows.iter().enumerate() {
+            ws.write_string(i as u32 + 1, 0, *k).unwrap();
+            ws.write_string(i as u32 + 1, 1, *v).unwrap();
+        }
+        wb.save(&p).unwrap();
+        (dir, p)
+    }
+
+    #[test]
+    fn productivity_settings_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(COMMON_FILE);
+        let mut book = sample();
+        book.productivity = ProductivitySettings {
+            karma: false,
+            daily_goal: 3,
+            weekly_goal: 0,
+            celebrate: false,
+            days_off: vec![3, 7],
+            vacation: true,
+        };
+        write_common_book(&p, &book).unwrap();
+        let back = read_common_book(&p).unwrap();
+        assert_eq!(back.productivity, book.productivity);
+        assert!(back.extra_settings.is_empty());
+    }
+
+    #[test]
+    fn productivity_settings_default_when_missing_or_unreadable() {
+        let (_d, p) =
+            book_with_settings_rows(&[("1日のゴール", "たくさん"), ("休みの曜日", "土,x")]);
+        let book = read_common_book(&p).unwrap();
+        assert_eq!(book.productivity.daily_goal, 5);
+        assert_eq!(book.productivity.days_off, vec![6]);
+        assert_eq!(book.productivity.weekly_goal, 25);
+        assert!(book.productivity.karma && book.productivity.celebrate);
+        assert!(!book.productivity.vacation);
+        assert!(book.extra_settings.is_empty());
+        let (_d, p) = book_with_settings_rows(&[]);
+        assert_eq!(
+            read_common_book(&p).unwrap().productivity,
+            ProductivitySettings::default()
+        );
+        assert_eq!(ProductivitySettings::default().days_off, vec![6, 7]);
+    }
+
+    #[test]
+    fn productivity_rows_are_written_as_plain_settings_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(COMMON_FILE);
+        let mut book = CommonBook::new_default();
+        book.productivity.daily_goal = 7;
+        book.productivity.days_off = vec![6, 7];
+        write_common_book(&p, &book).unwrap();
+        // An old version reads the rows as unknown pairs and writes them back as they were.
+        let rows = sheet_text(&p, "設定");
+        let has = |k: &str, v: &str| rows.iter().any(|r| r[0] == k && r[1] == v);
+        assert!(has("1日のゴール", "7"));
+        assert!(has("休みの曜日", "土,日"));
+        assert!(has("カルマを使用", "はい"));
+        assert!(has("バケーションモード", "いいえ"));
     }
 
     fn login(client: &str, token: &str) -> SharedCalendarLogin {

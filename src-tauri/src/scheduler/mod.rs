@@ -30,6 +30,29 @@ const PERIOD: StdDuration = StdDuration::from_secs(30);
 const STARTUP_POLL: StdDuration = StdDuration::from_secs(2);
 /// Reminders older than this are "missed" (仕様 §4.3).
 const FIRE_WINDOW_HOURS: i64 = 24;
+
+/// The late-task penalty is looked for at most this often.
+const PENALTY_CHECK_EVERY: StdDuration = StdDuration::from_secs(10 * 60);
+
+/// When the penalty was last looked for (scheduler state, in memory only).
+static LAST_PENALTY_CHECK: std::sync::Mutex<Option<std::time::Instant>> =
+    std::sync::Mutex::new(None);
+
+/// Writes today's late-task penalty line when due. Takes the store lock alone, like
+/// `reminder_inputs`; errors are logged, never raised.
+fn check_penalty(app: &AppHandle) {
+    {
+        let mut last = LAST_PENALTY_CHECK.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < PENALTY_CHECK_EVERY) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let state = app.state::<AppState>();
+    if let Some(Err(e)) = state.record_penalty_if_due() {
+        eprintln!("late-task penalty not recorded: {e}");
+    }
+}
 /// The notification button 「後で」.
 pub const SNOOZE_MINUTES: i64 = 10;
 
@@ -530,6 +553,7 @@ fn tick(app: &AppHandle, look: Look) -> bool {
     let Some((tasks, settings, data_dir)) = state.reminder_inputs() else {
         return false;
     };
+    check_penalty(app);
     let now = now();
     let outcome = {
         let mut fired = state.lock_fired();

@@ -116,6 +116,22 @@ pub fn is_comment_key(name: &str) -> bool {
         .is_some_and(|leaf| crate::store::comments::parse_file_name(leaf).is_some())
 }
 
+/// Records of the completion log are kept in `sync.json` under this prefix plus the file name, and
+/// the 30 s check lists them under it too. The xlsx pass leaves these keys alone.
+pub const ACTIVITY_KEY_PREFIX: &str = "_activity/";
+
+/// `true` for a log file name: `<device>.jsonl` (one plain path segment).
+pub fn is_activity_leaf(name: &str) -> bool {
+    name.strip_suffix(".jsonl")
+        .is_some_and(|stem| !stem.is_empty() && !name.contains(['/', '\\']))
+}
+
+/// `true` for `_activity/<device>.jsonl`.
+pub fn is_activity_key(name: &str) -> bool {
+    name.strip_prefix(ACTIVITY_KEY_PREFIX)
+        .is_some_and(is_activity_leaf)
+}
+
 /// Records of project documents are kept in `sync.json` under this prefix plus the file name, and
 /// the 30 s check lists them under it too. The xlsx pass leaves these keys alone.
 pub const DOC_KEY_PREFIX: &str = "_docs/";

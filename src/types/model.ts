@@ -226,3 +226,14 @@ export interface UpdateProgress { phase: UpdatePhase; received?: number; total?:
 
 /** `platform_info`: the OS the app runs on. `mobile` is true on iOS / Android (the page switches to the phone screens). */
 export interface PlatformInfo { os: "macos" | "windows" | "linux" | "ios" | "android"; mobile: boolean; }
+
+/** Productivity settings shared by all devices (common workbook). `daysOff`: 1 = Monday .. 7 = Sunday. */
+export type ProductivitySettings = { karma: boolean; dailyGoal: number; weeklyGoal: number; celebrate: boolean; daysOff: number[]; vacation: boolean };
+/** `bestFrom` / `bestTo` are days for the daily streak and week start dates for the weekly one. */
+export type Streak = { current: number; best: number; bestFrom: string | null; bestTo: string | null };
+/** One day or week: `start` is the day or the week's first day; `byProject` is [project, count]. */
+export type Bar = { start: string; total: number; byProject: [string, number][] };
+/** `trend`: end-of-day points of the last 7 days, oldest first. `updates`: [date, points, change], newest first. */
+export type Karma = { points: number; level: number; levelName: string; nextName: string | null; toNext: number | null; trend: [string, number][]; updates: [string, number, number][] };
+/** `productivity_summary`. `karma` is null while karma is off. `last7` / `last4` are newest first. */
+export type ProductivitySummary = { since: string | null; totalDone: number; today: number; week: number; dailyStreak: Streak; weeklyStreak: Streak; last7: Bar[]; last4: Bar[]; karma: Karma | null };

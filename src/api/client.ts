@@ -26,6 +26,8 @@ import type {
   NotificationPermission,
   PendingRemindersDto,
   PlatformInfo,
+  ProductivitySettings,
+  ProductivitySummary,
   ProjectSummary,
   ProjectView,
   QuickAddOutcome,
@@ -158,6 +160,9 @@ export const api = {
 
   settings: () => invoke<SettingsDto>("settings"),
   updateSettings: (settings: SettingsDto) => invoke<SettingsDto>("update_settings", { settings }),
+  productivitySummary: () => invoke<ProductivitySummary>("productivity_summary"),
+  productivitySettings: () => invoke<ProductivitySettings>("productivity_settings"),
+  setProductivitySettings: (settings: ProductivitySettings) => invoke<ProductivitySettings>("set_productivity_settings", { settings }),
   viewOptions: () => invoke<Record<string, string>>("view_options"),
   setViewOption: (key: string, value: string) => invoke<void>("set_view_option", { key, value }),
 

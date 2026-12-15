@@ -15,7 +15,7 @@ import { dateLabel } from "../mock/data";
 import { AnimatePresence, motion } from "motion/react";
 import { api, errorMessage, isAppError } from "../api/client";
 import { confirmDiscard } from "../api/dialogs";
-import { onNotificationError, onOpenQuickAdd, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import { onActivityChanged, onNotificationError, onOpenQuickAdd, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Task, TaskPatch } from "../types/model";
 import { useMotionTiming } from "../motion";
 import { AppShell } from "../views/AppShell";
@@ -25,6 +25,7 @@ import { GanttPane } from "../views/GanttPane";
 import { DocsPane } from "../views/DocsPane";
 import { QuickAddDialog } from "../views/QuickAddDialog";
 import { SearchDialog } from "../views/SearchDialog";
+import { Productivity } from "../views/Productivity";
 import { SettingsDialog } from "../views/SettingsDialog";
 import type { SettingsPane } from "../views/SettingsDialog";
 import { CalendarDialogHost } from "../views/CalendarDialogHost";
@@ -65,6 +66,7 @@ import { useSummaries } from "./useSummaries";
 import { useReminders } from "./useReminders";
 import { useRowShortcuts } from "./useRowShortcuts";
 import { useSearchDialog } from "./useSearchDialog";
+import { useProductivity } from "./useProductivity";
 import { useSaveErrors } from "./useSaveStatus";
 import { syncAction } from "./syncAction";
 import { formatSynced, syncErrorText, syncPausedText, targetName } from "./syncText";
@@ -154,7 +156,21 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const { searchOpen, setSearchOpen, search, searchSel, setSearchSel } = useSearchDialog();
 
   // プロジェクト一覧・「今日」の件数・表示名 (モバイルと共有: useSummaries)
-  const { summaries, allSummaries, displayName, setDisplayName, refreshSummaries, loadDisplayName, counts } = useSummaries(app, today);
+  const { summaries, allSummaries, displayName, setDisplayName, refreshSummaries: refreshCounts, loadDisplayName, counts } = useSummaries(app, today);
+  // 生産性 (D-19): every change the app reloads on may have recorded a completion, so the summary is read again with the counts.
+  const [productivityOpen, setProductivityOpen] = useState(false);
+  const showErrorRef = useRef<(e: unknown) => void>(() => undefined);
+  const goalNote = useRef<(kind: "day" | "week") => void>(() => undefined);
+  const productivity = useProductivity((kind) => goalNote.current(kind), (e) => showErrorRef.current(e));
+  const refreshProductivity = productivity.refresh;
+  useEffect(() => {
+    if (productivityOpen) void refreshProductivity();
+  }, [productivityOpen, refreshProductivity]);
+  useEffect(() => onActivityChanged(() => void refreshProductivity()), [refreshProductivity]); // another device's log or settings arrived
+  const refreshSummaries = useCallback(() => {
+    void refreshProductivity();
+    return refreshCounts();
+  }, [refreshCounts, refreshProductivity]);
 
   // 受信トレイ / プロジェクトの画面だけがタスク詳細・要修正の帯を持つ。今日 / 近日 / ラベル詳細 / フィルターとラベルは
   // 横断ビュー (useProject は受信トレイを読み続ける)。
@@ -171,6 +187,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const { reduced, t } = useMotionTiming();
 
   const showError = useCallback((e: unknown) => setFlash({ text: errorMessage(e), tone: "error" }), []);
+  showErrorRef.current = showError;
   const ext = useExternalChanges(showError);
   const readFailures = useExternalReadFailures();
 
@@ -290,6 +307,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
     noteAction.current = run;
     setNotice((s) => nextNotice(s, { text, action, id: ++noteId.current }));
   };
+  goalNote.current = (kind) => note(kind === "day" ? "1日のゴールを達成しました" : "1週間のゴールを達成しました", "閉じる", () => undefined);
   // Spec ⑤ §5: a sorted or grouped project cannot be reordered; the toast offers the way back.
   const projectViewKey = viewKey("project", current);
   const projectViewOptions = sanitize("project", viewStore.get(projectViewKey));
@@ -390,7 +408,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
     openCross,
     expandApi,
     // Row keys act on the focused row, which the modal task dialog hides: off while it is open.
-    enabled: !qa.open && !searchOpen && !settingsOpen && !updates.offer && !dialog && !editing && !inserting && !rowOverlay && !deleting,
+    enabled: !qa.open && !searchOpen && !settingsOpen && !productivityOpen && !updates.offer && !dialog && !editing && !inserting && !rowOverlay && !deleting,
     navigate,
     openQuickAdd,
     openSearch: () => setSearchOpen(true),
@@ -513,6 +531,10 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
       onSearch={() => {
         setDrawer(false);
         setSearchOpen(true);
+      }}
+      onProductivity={() => {
+        setDrawer(false);
+        setProductivityOpen(true);
       }}
       onCreateProject={(name) => void createProject(name)}
       onOpenSettings={() => {
@@ -1242,6 +1264,15 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         onClose={() => setSearchOpen(false)}
         today={today}
         busy={search.busy}
+      />
+      <Productivity
+        open={productivityOpen}
+        summary={productivity.summary}
+        settings={productivity.settings}
+        projectColors={Object.fromEntries(allSummaries.map((x) => [x.name, x.color]))}
+        today={today}
+        onChangeSettings={(next) => void productivity.save(next)}
+        onClose={() => setProductivityOpen(false)}
       />
       {calendarEvent && <CalendarEventDialog event={calendarEvent} today={today} onClose={() => setCalendarEvent(null)} />}
       {calendarFor !== null && <CalendarDialogHost project={calendarFor} current={cal.links[calendarFor] ?? []} onChanged={() => { void cal.refresh(true); void monthCal.refresh(true); void ganttCal.refresh(true); }} onClose={() => setCalendarFor(null)} />}

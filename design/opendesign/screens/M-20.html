@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>M-20 生産性の設定</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+      .frame { position: relative; width: 390px; height: 844px; overflow: hidden; background: #BDB8B4; }
+      .status { position: absolute; left: 30px; top: 16px; font-size: 15px; font-weight: 600; }
+      .sheet { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: #FFFFFF; border-radius: 28px 28px 0 0; overflow: hidden; }
+      .bar { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+      .bar .title { font-size: 17px; font-weight: 700; }
+      .pill { height: 44px; padding: 0 16px; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 6px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 16px; font-weight: 500; }
+      .round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.14); background: #FFFFFF; }
+      .round.ok { background: #DC4C3E; color: #FFFFFF; }
+      .round svg { width: 22px; height: 22px; }
+      .who { display: flex; align-items: center; gap: 12px; padding: 4px 12px 16px; }
+      .badge { width: 52px; height: 52px; border-radius: 26px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; font-size: 22px; font-weight: 700; }
+      .who .name { font-size: 18px; font-weight: 700; }
+      .who .sub { font-size: 13px; color: #444444; margin-top: 2px; }
+      .who .chev { margin-left: auto; color: #A0A0A0; }
+      .seg { margin: 0 12px; height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .rule { height: 1px; background: #E6E6E6; margin-top: 14px; }
+      .sec { margin: 0 12px; padding: 18px 0 16px; border-bottom: 1px solid #E6E6E6; }
+      .sec h3 { margin: 0 0 12px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .goal { display: flex; align-items: center; }
+      .goal .big { font-size: 21px; }
+      .goal .big b { font-weight: 700; }
+      .goal .msg { font-size: 14px; margin-top: 4px; line-height: 1.5; }
+      .goal .link { color: #DC4C3E; font-size: 14px; margin-top: 14px; font-weight: 500; }
+      .ring { margin-left: auto; width: 66px; height: 66px; }
+      .streak { font-size: 21px; font-weight: 700; }
+      .streak span { font-weight: 400; }
+      .best { font-size: 14px; margin-top: 4px; }
+      .bars { display: flex; flex-direction: column; gap: 6px; }
+      .bars .row { display: flex; align-items: center; gap: 8px; font-size: 13px; height: 16px; }
+      .bars { --lab: 44px; }
+      .bars .lab { width: var(--lab); border-left: 1px solid #DDDDDD; padding-left: 8px; }
+      .bars .fill { height: 10px; border-radius: 5px; background: #DC4C3E; }
+      .bars .fill.met { background: #058527; }
+
+      .sheet { background: #F2EFEC; }
+      .bar { background: #FBF3F1; }
+      .card { margin: 0 16px; background: #FFFFFF; border-radius: 20px; padding: 0 18px; }
+      .line { height: 56px; display: flex; align-items: center; font-size: 16px; }
+      .line + .line { border-top: 1px solid #E6E6E6; }
+      .line .v { margin-left: auto; color: #444; }
+      .sw { margin-left: auto; width: 52px; height: 30px; border-radius: 15px; background: #DC4C3E; position: relative; }
+      .sw::after { content: ""; position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; }
+      .sw.off { background: #D0D0D0; } .sw.off::after { right: auto; left: 3px; }
+      .lab { margin: 22px 30px 8px; font-size: 15px; color: #8A8A8A; font-weight: 600; }
+      .note { margin: 8px 30px 0; font-size: 12px; color: #777; line-height: 1.5; }
+      .days { margin: 0 16px; height: 52px; background: #FFFFFF; border-radius: 26px; display: flex; overflow: hidden; }
+      .days div { flex: 1; display: grid; place-items: center; font-size: 16px; font-weight: 600; }
+      .days .on { background: #DC4C3E; color: #FFFFFF; }
+      .gap { height: 18px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="M-20 生産性の設定" class="frame">
+      <div class="status">9:41</div>
+      <div class="sheet">
+        <div class="bar"><div class="round"><svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M6 6l12 12M18 6 6 18" /></svg></div><div class="title">生産性</div><div style="width:44px"></div></div>
+        <div class="gap"></div>
+        <div class="card"><div class="line">カルマを使用<div class="sw"></div></div></div>
+        <div class="lab">ゴールを設定</div>
+        <div class="card"><div class="line">1日のゴール<span class="v">5</span></div><div class="line">1週間のゴール<span class="v">25</span></div></div>
+        <div class="gap"></div>
+        <div class="card"><div class="line">目標達成のお祝い<div class="sw"></div></div></div>
+        <div class="note">1日と1週間のタスクの目標達成をお祝いする。</div>
+        <div class="lab">休日</div>
+        <div class="days"><div class="">月</div><div class="">火</div><div class="">水</div><div class="">木</div><div class="">金</div><div class="on">土</div><div class="on">日</div></div>
+        <div class="note">休日の間はデイリー ストリークが停止します。</div>
+        <div class="gap"></div>
+        <div class="card"><div class="line">バケーション モード<div class="sw off"></div></div></div>
+        <div class="note">バケーション モードがオンの間は、ゴールを達成しなくてもストリークやカルマに影響しません。</div>
+        <div class="note" style="margin-top:14px">この設定はほかの端末と共有します。</div>
+      </div>
+    </div>
+  </body>
+</html>

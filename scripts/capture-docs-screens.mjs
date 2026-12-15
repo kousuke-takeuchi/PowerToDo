@@ -36,6 +36,7 @@ const SHOTS = [
   ["views-docs--list-and-body", "screen-docs", 1440, 900],
   ["views-calendar--day-selected", "screen-project-calendar", 1440, 1500],
   ["views-gantt--day", "screen-project-gantt", 1440, 980],
+  ["views-productivity--day", "screen-productivity", 1440, 900],
   ["screens-dark--d-01-dark", "screen-project-dark", 1440, 900],
   ["views-attachments--dialog-with-note-files", "screen-attachments", 1440, 900],
   ["views-attachments--viewer", "screen-attachment-viewer", 1440, 900],
@@ -44,6 +45,7 @@ const SHOTS = [
   ["screens-mobile--m-03", "screen-mobile-task", 390, 844],
   ["screens-mobile--m-06", "screen-mobile-browse", 390, 844],
   ["views-mobile-attachments--comment-sheet", "screen-mobile-comments", 390, 844],
+  ["views-mobile-productivity--day", "screen-mobile-productivity", 390, 844],
 ];
 
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";

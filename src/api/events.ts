@@ -125,6 +125,11 @@ export function onCommentsChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("comments-changed", (p) => cb(p.files));
 }
 
+/** `activity-changed`: activity log files (`<device>.jsonl`) a sync wrote here; the productivity numbers read again. */
+export function onActivityChanged(cb: (files: string[]) => void): () => void {
+  return subscribe<{ files: string[] }>("activity-changed", (p) => cb(p.files));
+}
+
 /** `docs-changed`: document files (`<project>.<id>.md`) written here or by a sync. */
 export function onDocsChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("docs-changed", (p) => cb(p.files));

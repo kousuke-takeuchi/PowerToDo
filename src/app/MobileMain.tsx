@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { usePlatform } from "./platform";
-import { onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import { onActivityChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
 import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
+import { MobileProductivity } from "../views/mobile/MobileProductivity";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
 import { MobileLabelDetail, MobileLabels } from "../views/mobile/MobileLabels";
@@ -63,6 +64,7 @@ import { useSearch } from "./useSearch";
 import { useCommentCounts, useDialogComments } from "./useComments";
 import { useSummaries } from "./useSummaries";
 import type { RowContext } from "../views/mobile/rowProps";
+import { useProductivity } from "./useProductivity";
 import { useSync } from "./useSync";
 import { AttachmentEnvContext } from "./attachments/env";
 import { useAttachmentCounts, useAttachmentEnv, useNoteFiles } from "./useAttachments";
@@ -136,7 +138,23 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const isIos = usePlatform().os === "ios";
   const [iconBadge, setIconBadge] = useState<{ on: boolean; busy: boolean; error: string | null }>({ on: true, busy: false, error: null });
 
-  const { summaries, displayName, refreshSummaries, loadDisplayName, counts } = useSummaries(app, today);
+  const { summaries, displayName, refreshSummaries: refreshCounts, loadDisplayName, counts } = useSummaries(app, today);
+  // 生産性 (M-19): every change the app reloads on may have recorded a completion, so the summary is read again with the counts.
+  const [productivityOpen, setProductivityOpen] = useState(false);
+  const showErrorRef = useRef<(e: unknown) => void>(() => undefined);
+  const productivity = useProductivity(
+    (kind) => setFlash({ text: kind === "day" ? "1日のゴールを達成しました" : "1週間のゴールを達成しました", tone: "info" }),
+    (e) => showErrorRef.current(e),
+  );
+  const refreshProductivity = productivity.refresh;
+  useEffect(() => {
+    if (productivityOpen) void refreshProductivity();
+  }, [productivityOpen, refreshProductivity]);
+  useEffect(() => onActivityChanged(() => void refreshProductivity()), [refreshProductivity]); // another device's log or settings arrived
+  const refreshSummaries = useCallback(() => {
+    void refreshProductivity();
+    return refreshCounts();
+  }, [refreshCounts, refreshProductivity]);
 
   const commentCounts = useCommentCounts(summaries.map((s) => s.name));
   const attachmentCounts = useAttachmentCounts(summaries.map((s) => s.name));
@@ -178,6 +196,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const current = detail ? detail.project : navCurrent;
 
   const showError = useCallback((e: unknown) => setFlash({ text: errorMessage(e), tone: "error" }), []);
+  showErrorRef.current = showError;
   const showWarnings = useCallback((w: string[]) => setFlash({ text: w.join(" / "), tone: "error" }), []);
   const p = useProject(current, { onMutated: refreshSummaries, onWarnings: showWarnings });
   const view = p.view && p.view.project.name === current ? p.view : null;
@@ -700,6 +719,15 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         )}
         {qaPicker === "label" && <LabelSheet labels={allLabels} value={parsed?.labels ?? []} onChange={(names) => rewrite(["label"], names.map((n) => `@${n}`))} />}
       </BottomSheet>
+      <MobileProductivity
+        open={productivityOpen}
+        summary={productivity.summary}
+        settings={productivity.settings}
+        projects={summaries}
+        today={today}
+        onSettingsChange={(next) => void productivity.save(next)}
+        onClose={() => setProductivityOpen(false)}
+      />
       <BottomSheet fill size="large" open={calendarEvent !== null} title="予定" onClose={closeCalendarEvent}>
         {calendarEvent && <CalendarEventDetail event={calendarEvent} today={today} />}
       </BottomSheet>
@@ -1034,6 +1062,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         syncOffText="同期オフ"
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
         onSync={headerSync}
+        onOpenProductivity={() => setProductivityOpen(true)}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}

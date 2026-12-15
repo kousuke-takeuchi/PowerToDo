@@ -1,5 +1,6 @@
 pub mod dates;
 pub mod ids;
+pub mod karma;
 pub mod model;
 pub mod quick_add;
 pub mod recurrence;
