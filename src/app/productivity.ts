@@ -119,3 +119,12 @@ export function celebration(before: ProductivitySummary, after: ProductivitySumm
   if (crossed(before.today, after.today, s.dailyGoal)) return "day";
   return null;
 }
+
+/**
+ * What a new read of the summary celebrates. `last` is the previous read (null on the first read, which only sets
+ * the baseline); nothing is celebrated while the celebration is off.
+ */
+export function celebrationOnRead(last: ProductivitySummary | null, next: ProductivitySummary, s: ProductivitySettings): "day" | "week" | null {
+  if (!last || !s.celebrate) return null;
+  return celebration(last, next, s);
+}

@@ -159,8 +159,9 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const { summaries, allSummaries, displayName, setDisplayName, refreshSummaries: refreshCounts, loadDisplayName, counts } = useSummaries(app, today);
   // 生産性 (D-19): every change the app reloads on may have recorded a completion, so the summary is read again with the counts.
   const [productivityOpen, setProductivityOpen] = useState(false);
+  const showErrorRef = useRef<(e: unknown) => void>(() => undefined);
   const goalNote = useRef<(kind: "day" | "week") => void>(() => undefined);
-  const productivity = useProductivity((kind) => goalNote.current(kind));
+  const productivity = useProductivity((kind) => goalNote.current(kind), (e) => showErrorRef.current(e));
   const refreshProductivity = productivity.refresh;
   useEffect(() => {
     if (productivityOpen) void refreshProductivity();
@@ -185,6 +186,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
   const { reduced, t } = useMotionTiming();
 
   const showError = useCallback((e: unknown) => setFlash({ text: errorMessage(e), tone: "error" }), []);
+  showErrorRef.current = showError;
   const ext = useExternalChanges(showError);
   const readFailures = useExternalReadFailures();
 

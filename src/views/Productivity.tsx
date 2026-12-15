@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Medal, Trophy, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMotionTiming } from "../motion";
+import { isImeKey } from "../app/keys";
 import { useEscLayer } from "../app/layers";
 import { agoLabel, barLabel, barMax, bestLine, clampGoal, jaDate, LEVELS, levelLine, levelProgress, levelRange, nextLevelLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "../app/productivity";
 import { Segmented } from "../components/Segmented";
@@ -147,33 +148,37 @@ function LevelMark({ level, size = 28 }: { level: number; size?: number }) {
 
 function LevelsPane({ karma, today }: { karma: Karma; today: string }) {
   return (
-    <div style={{ padding: "0 16px 16px" }}>
-      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-        {LEVELS.map(([, name], i) => {
-          const current = karma.level === i + 1;
-          return (
-            <li key={name} style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", minHeight: 48, borderBottom: "1px solid var(--color-border)" }}>
-              <LevelMark level={i + 1} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 15, lineHeight: "21px" }}>{name}</div>
-                <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{levelRange(i)}</div>
-              </div>
-              {current && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--color-accent)" }}>現在のレベル</span>}
-            </li>
-          );
-        })}
-      </ul>
-      <h3 style={{ margin: "20px 0 8px", fontSize: 14, lineHeight: "20px", fontWeight: 600, color: "var(--color-text-secondary)" }}>前回の更新</h3>
+    <div style={{ paddingBottom: 16 }}>
+      {LEVELS.map(([, name], i) => {
+        const level = i + 1;
+        const current = karma.level === level;
+        const above = level > karma.level; // levels not reached yet are dimmed (M-21)
+        return (
+          <div key={name} style={{ display: "flex", alignItems: "center", gap: 14, margin: "0 16px", padding: "12px 0", borderBottom: "1px solid var(--color-border)" }}>
+            <span aria-hidden style={{ flex: "0 0 auto", width: 46, height: 46, borderRadius: 23, background: above ? "#E9C3BF" /* 未到達のレベルの印 (M-21 の固定色) */ : "var(--color-accent)", color: "#FFFFFF" /* アクセント上の白 */, display: "grid", placeItems: "center", fontSize: 18, fontWeight: 700 }}>{level}</span>
+            <div>
+              <div style={{ fontSize: 14, lineHeight: "20px", color: "var(--color-text-secondary)" }}>{levelRange(i)}</div>
+              <div style={{ fontSize: 17, lineHeight: "24px" }}>{name}</div>
+            </div>
+            {current && <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700 }}>現在のレベル</span>}
+          </div>
+        );
+      })}
+      <h3 style={{ margin: "22px 16px 6px", fontSize: 15, lineHeight: "22px", fontWeight: 600, color: "var(--color-text-secondary)" }}>前回の更新</h3>
       {karma.updates.map(([date, points, change]) => (
-        <div key={date} style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", minHeight: 40, fontSize: 14 }}>
-          <span style={{ fontWeight: 600, minWidth: 48 }}>{points}</span>
-          <span style={{ flex: 1, color: "var(--color-text-secondary)" }}>{agoLabel(date, today)}</span>
-          <span style={{ color: change < 0 ? "var(--color-danger)" : "var(--color-success)", fontWeight: 600 }}>{signed(change)}</span>
+        <div key={date} style={{ display: "flex", alignItems: "center", margin: "0 16px", padding: "8px 0", borderBottom: "1px solid var(--color-border)" }}>
+          <div>
+            <div style={{ fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{points}</div>
+            <div style={{ fontSize: 12, lineHeight: "17px", color: "var(--color-text-secondary)" }}>{agoLabel(date, today)}</div>
+          </div>
+          <div style={{ marginLeft: "auto", fontSize: 14, fontWeight: 600, color: change < 0 ? "var(--color-danger)" : "var(--color-success)" }}>{signed(change)}</div>
         </div>
       ))}
     </div>
   );
 }
+
+const groupLabel: React.CSSProperties = { margin: "18px 0 0", fontSize: 15, lineHeight: "22px", fontWeight: 600, color: "var(--color-text-secondary)" };
 
 function SettingsRow({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
   return (
@@ -187,15 +192,27 @@ function SettingsRow({ label, desc, children }: { label: string; desc?: string; 
   );
 }
 
+/** The typed text stays here; the goal is saved on blur or Enter (no save button), so a half-typed number is never saved. */
 function GoalField({ label, value, max, onChange }: { label: string; value: number; max: number; onChange(n: number): void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = clampGoal(text, max);
+    setText(String(n));
+    if (n !== value) onChange(n);
+  };
   return (
     <input
       type="number"
       aria-label={label}
       min={0}
       max={max}
-      value={value}
-      onChange={(e) => onChange(clampGoal(e.target.value, max))}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !isImeKey(e)) e.currentTarget.blur();
+      }}
       style={{ width: 72, boxSizing: "border-box", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--color-border)", background: "var(--color-bg)", color: "var(--color-text-primary)", fontFamily: "var(--font-body)", fontSize: 14, textAlign: "right" }}
     />
   );
@@ -208,17 +225,19 @@ function SettingsPane({ settings, onChange }: { settings: ProductivitySettings; 
       <SettingsRow label="カルマを使用">
         <Switch ariaLabel="カルマを使用" checked={settings.karma} onChange={(v) => set({ karma: v })} />
       </SettingsRow>
+      <div style={groupLabel}>ゴールを設定</div>
       <SettingsRow label="1日のゴール">
         <GoalField label="1日のゴール" value={settings.dailyGoal} max={99} onChange={(n) => set({ dailyGoal: n })} />
       </SettingsRow>
       <SettingsRow label="1週間のゴール">
         <GoalField label="1週間のゴール" value={settings.weeklyGoal} max={999} onChange={(n) => set({ weeklyGoal: n })} />
       </SettingsRow>
+      <div style={{ height: 8 }} />
       <SettingsRow label="目標達成のお祝い" desc="1日と1週間のタスクの目標達成をお祝いする。">
         <Switch ariaLabel="目標達成のお祝い" checked={settings.celebrate} onChange={(v) => set({ celebrate: v })} />
       </SettingsRow>
-      <div style={{ padding: "12px 0", borderBottom: "1px solid var(--color-border)", display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>休日</div>
+      <div style={groupLabel}>休日</div>
+      <div style={{ padding: "8px 0 12px", borderBottom: "1px solid var(--color-border)", display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", gap: 6 }}>
           {WEEKDAYS.map((w, i) => {
             const on = settings.daysOff.includes(i + 1);
@@ -313,14 +332,16 @@ export function Productivity({ open, summary, settings, projectColors, today, on
   else if (summary) {
     const s = summary;
     const toSettings = () => setPane("settings");
-    const sinceLine = `${s.since ? `${jaDate(s.since)} 以降に完了したタスク` : "完了したタスク"} ${s.totalDone} 件`;
+    // The design only has the form with a date; with no completion yet there is no date, so the line is left out.
+    const sinceLine = s.since ? `${jaDate(s.since)} 以降に完了したタスク ${s.totalDone} 件` : null;
     body = (
       <>
+        {(karma || sinceLine) && (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", padding: "12px 16px" }}>
           {karma && <LevelMark level={karma.level} size={52} />}
           <div style={{ flex: 1, minWidth: 0 }}>
             {karma && <div style={{ fontSize: 18, lineHeight: "26px", fontWeight: 700 }}>{levelLine(karma)}</div>}
-            <div style={{ fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)" }}>{sinceLine}</div>
+            {sinceLine && <div style={{ fontSize: 13, lineHeight: "19px", color: "var(--color-text-secondary)" }}>{sinceLine}</div>}
           </div>
           {karma && (
             <button type="button" aria-label="カルマ レベル" onClick={() => setPane("levels")} style={{ ...iconBtn, color: "var(--color-text-muted)" }}>
@@ -328,7 +349,8 @@ export function Productivity({ open, summary, settings, projectColors, today, on
             </button>
           )}
         </div>
-        <div style={{ padding: "0 16px" }}>
+        )}
+        <div style={{ padding: karma || sinceLine ? "0 16px" : "12px 16px 0" }}>
           <Segmented ariaLabel="期間" options={tabs} value={shownTab} onChange={setTab} />
         </div>
         <div style={{ margin: "14px 16px 0", borderTop: "1px solid var(--color-border)" }}>

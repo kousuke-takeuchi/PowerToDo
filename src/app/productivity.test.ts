@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agoLabel, barLabel, barMax, bestLine, celebration, clampGoal, jaDate, levelLine, levelProgress, levelRange, nextLevelLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "./productivity.ts";
+import { agoLabel, barLabel, barMax, bestLine, celebration, celebrationOnRead, clampGoal, jaDate, levelLine, levelProgress, levelRange, nextLevelLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "./productivity.ts";
 import type { Karma, ProductivitySettings, ProductivitySummary, Streak } from "../types/model";
 
 const streak: Streak = { current: 4, best: 12, bestFrom: "2026-11-02", bestTo: "2026-11-13" };
@@ -114,4 +114,14 @@ test("levelProgress is the share of the way to the next level", () => {
   assert.equal(levelProgress({ ...karma, points: 1500 }), 0.5); // 500 -> 2500
   assert.equal(levelProgress({ ...karma, level: 8, points: 60000 }), 1);
   assert.equal(levelProgress({ ...karma, level: 1, points: 0 }), 0);
+});
+
+test("celebrationOnRead: no celebration on the first read", () => {
+  assert.equal(celebrationOnRead(null, summary(5, 25), settings), null);
+});
+
+test("celebrationOnRead: only on crossing, and only with the celebration on", () => {
+  assert.equal(celebrationOnRead(summary(4, 10), summary(5, 11), settings), "day");
+  assert.equal(celebrationOnRead(summary(5, 11), summary(5, 11), settings), null);
+  assert.equal(celebrationOnRead(summary(4, 10), summary(5, 11), { ...settings, celebrate: false }), null);
 });
