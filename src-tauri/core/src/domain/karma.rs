@@ -421,7 +421,7 @@ pub fn summarize(
         let mut items: Vec<Vec<Item>> = timed
             .into_iter()
             .map(|mut day| {
-                day.sort_by_key(|(at, _)| *at); // stable: same minute keeps log order
+                day.sort_by_key(|(at, _)| *at); // stable: at the same time, tasks stay before penalties
                 day.into_iter().map(|(_, item)| item).collect()
             })
             .collect();
