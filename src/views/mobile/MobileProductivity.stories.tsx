@@ -45,4 +45,5 @@ export const Settings: Story = {
   },
 };
 export const Levels: Story = { name: "M-21 カルマ レベル", render: () => <MobileProductivity {...base} initialPane="levels" /> };
+export const LevelsBreakdown: Story = { name: "M-21b カルマ レベル (内訳)", render: () => <MobileProductivity {...base} initialPane="levels" initialOpenDays={["2026-12-14"]} /> };
 export const Rules: Story = { name: "M-21 点の決まり", render: () => <MobileProductivity {...base} initialPane="levels" initialRules /> };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agoLabel, barLabel, barMax, bestLine, celebration, celebrationOnRead, clampGoal, jaDate, levelLine, levelProgress, levelRange, nextLevelLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "./productivity.ts";
-import type { Karma, ProductivitySettings, ProductivitySummary, Streak } from "../types/model";
+import { agoLabel, barLabel, barMax, bestLine, celebration, celebrationOnRead, clampGoal, itemLabel, itemPoints, jaDate, levelLine, levelProgress, levelRange, nextLevelLine, partsLine, ringFraction, signed, toggleDayOff, WEEKDAYS } from "./productivity.ts";
+import type { Karma, KarmaItem, ProductivitySettings, ProductivitySummary, Streak } from "../types/model";
 
 const streak: Streak = { current: 4, best: 12, bestFrom: "2026-11-02", bestTo: "2026-11-13" };
 const karma: Karma = { points: 812, level: 2, levelName: "新米", nextName: "中級者", toNext: 1688, trend: [], updates: [] };
@@ -124,4 +124,31 @@ test("celebrationOnRead: only on crossing, and only with the celebration on", ()
   assert.equal(celebrationOnRead(summary(4, 10), summary(5, 11), settings), "day");
   assert.equal(celebrationOnRead(summary(5, 11), summary(5, 11), settings), null);
   assert.equal(celebrationOnRead(summary(4, 10), summary(5, 11), { ...settings, celebrate: false }), null);
+});
+
+const taskItem = (parts: KarmaItem["parts"], points: number, title: string | null = "議事録をまとめる"): KarmaItem => ({ kind: "task", points, title, parts });
+
+test("itemLabel names each kind", () => {
+  assert.equal(itemLabel(taskItem({ base: 1, weight: 2, onTime: 1, estimate: 2 }, 6)), "議事録をまとめる");
+  assert.equal(itemLabel(taskItem(null, 0, null)), "タスク");
+  assert.equal(itemLabel({ kind: "dayGoal", points: 5, title: null, parts: null }), "1日のゴール達成");
+  assert.equal(itemLabel({ kind: "weekGoal", points: 20, title: null, parts: null }), "1週間のゴール達成");
+  assert.equal(itemLabel({ kind: "penalty", points: -30, title: null, parts: null }), "期限切れの減点");
+  assert.equal(itemLabel({ kind: "floor", points: 20, title: null, parts: null }), "0 で止まった分");
+});
+
+test("partsLine lists the non-zero parts", () => {
+  assert.equal(partsLine(taskItem({ base: 1, weight: 2, onTime: 1, estimate: 2 }, 6)), "基本 1・重さ 2・期限どおり 1・見積もり 2");
+  assert.equal(partsLine(taskItem({ base: 1, weight: 1, onTime: 0, estimate: 0 }, 2)), "基本 1・重さ 1");
+  assert.equal(partsLine({ kind: "dayGoal", points: 5, title: null, parts: null }), null);
+});
+
+test("partsLine says 休みの日 for a day-off task", () => {
+  assert.equal(partsLine(taskItem(null, 0)), "休みの日");
+});
+
+test("itemPoints always shows the sign", () => {
+  assert.equal(itemPoints(6), "+6");
+  assert.equal(itemPoints(0), "+0");
+  assert.equal(itemPoints(-30), "-30");
 });

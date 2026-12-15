@@ -23,13 +23,15 @@ export type ProductivityProps = {
   /** Stories: where the dialog starts. */
   initialPane?: ProductivityPane;
   initialTab?: ProductivityTab;
+  /** Stories: days of 「前回の更新」 whose breakdown starts open. */
+  initialOpenDays?: string[];
 };
 
 /**
  * 生産性ダイアログ (D-19)。AppShell の overlay スロットに入れる。三つの画面: 集計 (タブ 1日 / 1週間 / カルマ)、設定、カルマ レベル。
  * 設定は変えるたびに onChangeSettings で保存する (保存ボタンなし)。集計の取得は親 (Main) の仕事で、ここは props だけで描画する。
  */
-export function Productivity({ open, summary, settings, projectColors, today, onChangeSettings, onClose, initialPane = "summary", initialTab = "day" }: ProductivityProps) {
+export function Productivity({ open, summary, settings, projectColors, today, onChangeSettings, onClose, initialPane = "summary", initialTab = "day", initialOpenDays }: ProductivityProps) {
   const { reduced, t } = useMotionTiming();
   const [pane, setPane] = useState<ProductivityPane>(initialPane);
   const [tab, setTab] = useState<ProductivityTab>(initialTab);
@@ -84,7 +86,7 @@ export function Productivity({ open, summary, settings, projectColors, today, on
 
   let body: React.ReactNode = null;
   if (shownPane === "settings") body = <SettingsPane settings={settings} onChange={onChangeSettings} />;
-  else if (shownPane === "levels" && karma) body = <LevelsPane karma={karma} today={today} />;
+  else if (shownPane === "levels" && karma) body = <LevelsPane karma={karma} today={today} initialOpenDays={initialOpenDays} />;
   else if (summary) body = <SummaryBody summary={summary} settings={settings} projectColors={projectColors} tab={shownTab} onTab={setTab} onEditGoals={() => setPane("settings")} onOpenLevels={() => setPane("levels")} gutter={12} />;
 
   return (

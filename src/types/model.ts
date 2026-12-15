@@ -233,7 +233,14 @@ export type ProductivitySettings = { karma: boolean; dailyGoal: number; weeklyGo
 export type Streak = { current: number; best: number; bestFrom: string | null; bestTo: string | null };
 /** One day or week: `start` is the day or the week's first day; `byProject` is [project, count]. */
 export type Bar = { start: string; total: number; byProject: [string, number][] };
-/** `trend`: end-of-day points of the last 7 days, oldest first. `updates`: [date, points, change], newest first. */
-export type Karma = { points: number; level: number; levelName: string; nextName: string | null; toNext: number | null; trend: [string, number][]; updates: [string, number, number][] };
+export type KarmaItemKind = "task" | "dayGoal" | "weekGoal" | "penalty" | "floor";
+/** The parts of a completion's points. */
+export type KarmaParts = { base: number; weight: number; onTime: number; estimate: number };
+/** One line of a day's breakdown. `title`: tasks only. `parts`: null for a task on a day off (0 points) and for other kinds. */
+export type KarmaItem = { kind: KarmaItemKind; points: number; title: string | null; parts: KarmaParts | null };
+/** A day whose points changed; `items` add up to `change`. */
+export type KarmaUpdate = { date: string; points: number; change: number; items: KarmaItem[] };
+/** `trend`: end-of-day points of the last 7 days, oldest first. `updates`: newest first. */
+export type Karma = { points: number; level: number; levelName: string; nextName: string | null; toNext: number | null; trend: [string, number][]; updates: KarmaUpdate[] };
 /** `productivity_summary`. `karma` is null while karma is off. `last7` / `last4` are newest first. */
 export type ProductivitySummary = { since: string | null; totalDone: number; today: number; week: number; dailyStreak: Streak; weeklyStreak: Streak; last7: Bar[]; last4: Bar[]; karma: Karma | null };

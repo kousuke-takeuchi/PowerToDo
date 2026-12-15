@@ -33,8 +33,43 @@ export const PRODUCTIVITY_SUMMARY: ProductivitySummary = {
     levelName: "新米",
     nextName: "中級者",
     toNext: 1688,
-    trend: [["2026-12-08", 700], ["2026-12-09", 722], ["2026-12-10", 752], ["2026-12-11", 752], ["2026-12-12", 782], ["2026-12-13", 782], ["2026-12-14", 812]],
-    updates: [["2026-12-14", 812, 30], ["2026-12-12", 782, 30], ["2026-12-10", 752, 30], ["2026-12-09", 722, 22], ["2026-12-08", 700, -30]],
+    trend: [["2026-12-08", 762], ["2026-12-09", 741], ["2026-12-10", 760], ["2026-12-11", 781], ["2026-12-12", 781], ["2026-12-13", 801], ["2026-12-14", 812]],
+    updates: [
+      { date: "2026-12-14", points: 812, change: 11, items: [
+        { kind: "task", points: 6, title: "議事録をまとめる", parts: { base: 1, weight: 2, onTime: 1, estimate: 2 } },
+        { kind: "task", points: 3, title: "請求書を送る", parts: { base: 1, weight: 1, onTime: 1, estimate: 0 } },
+        { kind: "task", points: 2, title: "牛乳を買う", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+      ] },
+      { date: "2026-12-13", points: 801, change: 20, items: [
+        { kind: "task", points: 0, title: "ゴミを出す", parts: null },
+        { kind: "weekGoal", points: 20, title: null, parts: null },
+      ] },
+      { date: "2026-12-11", points: 781, change: 21, items: [
+        { kind: "task", points: 4, title: "見積書を作る", parts: { base: 1, weight: 1, onTime: 1, estimate: 1 } },
+        { kind: "task", points: 3, title: "会議の準備", parts: { base: 1, weight: 1, onTime: 1, estimate: 0 } },
+        { kind: "task", points: 3, title: "資料を印刷する", parts: { base: 1, weight: 1, onTime: 1, estimate: 0 } },
+        { kind: "task", points: 2, title: "洗濯", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 4, title: "本を読む", parts: { base: 1, weight: 1, onTime: 0, estimate: 2 } },
+        { kind: "dayGoal", points: 5, title: null, parts: null },
+      ] },
+      { date: "2026-12-10", points: 760, change: 19, items: [
+        { kind: "task", points: 2, title: "メールに返信", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "日報を書く", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "経費を入力する", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "電話をかける", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "ゴミを出す", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "パンを買う", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "本を読む", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "dayGoal", points: 5, title: null, parts: null },
+      ] },
+      { date: "2026-12-09", points: 741, change: -21, items: [
+        { kind: "task", points: 2, title: "日報を書く", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "task", points: 2, title: "洗濯", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+        { kind: "penalty", points: -30, title: null, parts: null },
+        { kind: "task", points: 3, title: "請求書を送る", parts: { base: 1, weight: 1, onTime: 1, estimate: 0 } },
+        { kind: "task", points: 2, title: "牛乳を買う", parts: { base: 1, weight: 1, onTime: 0, estimate: 0 } },
+      ] },
+    ],
   },
 };
 export const PRODUCTIVITY_SETTINGS: ProductivitySettings = { karma: true, dailyGoal: 5, weeklyGoal: 25, celebrate: true, daysOff: [6, 7], vacation: false };
