@@ -232,36 +232,83 @@ pub struct SleepSample {
 /// Sleep that ends before noon is the night's sleep (bedtime and wake time); later ones are naps.
 const NIGHT_ENDS_BEFORE: u32 = 12;
 
-/// Files every interval under the day it ends on (the wake day) and adds up the minutes per stage.
-/// `asleep` is every asleep stage together (unspecified, core, deep, REM).
-pub fn assign_sleep(samples: &[SleepSample]) -> BTreeMap<NaiveDate, Sleep> {
-    let mut out: BTreeMap<NaiveDate, Sleep> = BTreeMap::new();
-    for s in samples {
-        let minutes = (s.end - s.start).num_seconds() as f64 / 60.0;
-        if minutes <= 0.0 {
-            continue;
+/// Two samples less than this apart belong to one sleep session.
+const SESSION_GAP_MINUTES: i64 = 60;
+
+/// Minutes covered by the union of `intervals` (overlaps from several sources count once).
+fn union_minutes(mut intervals: Vec<(NaiveDateTime, NaiveDateTime)>) -> f64 {
+    intervals.sort();
+    let mut total = 0i64;
+    let mut cur: Option<(NaiveDateTime, NaiveDateTime)> = None;
+    for (a, b) in intervals {
+        match cur {
+            Some((ca, cb)) if a <= cb => cur = Some((ca, cb.max(b))),
+            Some((ca, cb)) => {
+                total += (cb - ca).num_seconds();
+                cur = Some((a, b));
+            }
+            None => cur = Some((a, b)),
         }
-        let n = out.entry(s.end.date()).or_default();
-        match s.stage {
-            SleepStage::InBed => n.in_bed += minutes,
-            SleepStage::Awake => n.awake += minutes,
-            stage => {
-                n.asleep += minutes;
-                match stage {
-                    SleepStage::Core => n.core += minutes,
-                    SleepStage::Deep => n.deep += minutes,
-                    SleepStage::Rem => n.rem += minutes,
-                    _ => {}
-                }
-                if s.end.time() < NaiveTime::from_hms_opt(NIGHT_ENDS_BEFORE, 0, 0).unwrap() {
-                    n.start = Some(n.start.map_or(s.start, |v| v.min(s.start)));
-                    n.end = Some(n.end.map_or(s.end, |v| v.max(s.end)));
-                }
+    }
+    if let Some((ca, cb)) = cur {
+        total += (cb - ca).num_seconds();
+    }
+    total as f64 / 60.0
+}
+
+/// Groups the intervals into sessions (samples closer than an hour, in start order) and files each
+/// session under the day it ends on (the wake day), so stages that end before midnight stay with
+/// their night. Minutes per stage are unions: the same time written by several sources (a watch
+/// and another app) counts once. `asleep` is every asleep stage together (unspecified, core,
+/// deep, REM). Bedtime and wake time come from the asleep stages of a session that ends before
+/// noon; later sessions are naps (their minutes still count).
+pub fn assign_sleep(samples: &[SleepSample]) -> BTreeMap<NaiveDate, Sleep> {
+    let mut sorted: Vec<&SleepSample> = samples.iter().filter(|s| s.end > s.start).collect();
+    sorted.sort_by_key(|s| (s.start, s.end));
+    let mut sessions: Vec<Vec<&SleepSample>> = Vec::new();
+    let mut session_end: Option<NaiveDateTime> = None;
+    for s in sorted {
+        let joins = session_end
+            .is_some_and(|e| s.start <= e + chrono::Duration::minutes(SESSION_GAP_MINUTES));
+        if joins {
+            sessions.last_mut().expect("a session is open").push(s);
+        } else {
+            sessions.push(vec![s]);
+        }
+        session_end = Some(session_end.filter(|_| joins).map_or(s.end, |e| e.max(s.end)));
+    }
+
+    let mut out: BTreeMap<NaiveDate, Sleep> = BTreeMap::new();
+    let noon = NaiveTime::from_hms_opt(NIGHT_ENDS_BEFORE, 0, 0).unwrap();
+    for session in sessions {
+        let end = session.iter().map(|s| s.end).max().expect("a session has a sample");
+        let of = |pick: &dyn Fn(SleepStage) -> bool| {
+            union_minutes(
+                session
+                    .iter()
+                    .filter(|s| pick(s.stage))
+                    .map(|s| (s.start, s.end))
+                    .collect(),
+            )
+        };
+        let is_asleep = |st: SleepStage| !matches!(st, SleepStage::InBed | SleepStage::Awake);
+        let n = out.entry(end.date()).or_default();
+        n.in_bed += of(&|st| st == SleepStage::InBed);
+        n.awake += of(&|st| st == SleepStage::Awake);
+        n.asleep += of(&is_asleep);
+        n.core += of(&|st| st == SleepStage::Core);
+        n.deep += of(&|st| st == SleepStage::Deep);
+        n.rem += of(&|st| st == SleepStage::Rem);
+        if end.time() < noon {
+            for s in session.iter().filter(|s| is_asleep(s.stage)) {
+                n.start = Some(n.start.map_or(s.start, |v| v.min(s.start)));
+                n.end = Some(n.end.map_or(s.end, |v| v.max(s.end)));
             }
         }
     }
     out
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +465,41 @@ mod tests {
         std::fs::write(file(&p), format!("not json\n{good}{{\"id\":\"x\"}}\n")).unwrap();
         std::fs::write(p.metrics_dir().join("screentime.dev-a.jsonl"), good.clone()).unwrap();
         assert_eq!(read_health(&p).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stages_ending_before_midnight_belong_to_the_night_they_are_part_of() {
+        // Apple Watch writes many short stages; some end before midnight.
+        let s = |stage, a: &str, b: &str| SleepSample { stage, start: t(a), end: t(b) };
+        let nights = assign_sleep(&[
+            s(SleepStage::Core, "2026-12-14T22:40:00", "2026-12-14T23:25:00"),
+            s(SleepStage::Rem, "2026-12-14T23:25:00", "2026-12-14T23:50:00"),
+            s(SleepStage::Deep, "2026-12-14T23:50:00", "2026-12-15T01:00:00"),
+            s(SleepStage::Core, "2026-12-15T01:00:00", "2026-12-15T06:40:00"),
+        ]);
+        assert_eq!(nights.keys().copied().collect::<Vec<_>>(), [d("2026-12-15")]);
+        let n = &nights[&d("2026-12-15")];
+        assert_eq!(n.asleep, 45.0 + 25.0 + 70.0 + 340.0);
+        assert_eq!(n.start, Some(t("2026-12-14T22:40:00")));
+        assert_eq!(n.end, Some(t("2026-12-15T06:40:00")));
+    }
+
+    #[test]
+    fn overlapping_sources_are_not_counted_twice() {
+        // The watch's stages and another app's plain "asleep" cover the same night.
+        let s = |stage, a: &str, b: &str| SleepSample { stage, start: t(a), end: t(b) };
+        let nights = assign_sleep(&[
+            s(SleepStage::Core, "2026-12-14T23:00:00", "2026-12-15T03:00:00"),
+            s(SleepStage::Rem, "2026-12-15T03:00:00", "2026-12-15T06:00:00"),
+            s(SleepStage::Asleep, "2026-12-14T23:10:00", "2026-12-15T06:30:00"),
+            s(SleepStage::InBed, "2026-12-14T22:50:00", "2026-12-15T06:40:00"),
+            s(SleepStage::InBed, "2026-12-14T23:00:00", "2026-12-15T06:30:00"),
+        ]);
+        let n = &nights[&d("2026-12-15")];
+        assert_eq!(n.asleep, 450.0, "union of 23:00-06:30");
+        assert_eq!(n.core, 240.0);
+        assert_eq!(n.rem, 180.0);
+        assert_eq!(n.in_bed, 470.0);
     }
 
     #[test]
