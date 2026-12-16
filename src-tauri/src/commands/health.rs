@@ -249,11 +249,13 @@ pub async fn health_request(app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-/// Reads 14 days now. `true` when the file changed (desktop: always `false`).
+/// Reads 14 days now and starts observing (allowed in Settings since launch: nothing else
+/// starts it). `true` when the file changed (desktop: always `false`).
 #[tauri::command]
 pub async fn health_refresh(app: AppHandle) -> AppResult<bool> {
     #[cfg(mobile)]
     {
+        ios::start_observer(&app);
         tauri::async_runtime::spawn_blocking(move || ios::refresh_now(&app))
             .await
             .map_err(|e| crate::error::AppError::Io {

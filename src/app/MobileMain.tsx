@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { usePlatform } from "./platform";
-import { onActivityChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
-import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
+import { onActivityChanged, onMetricsChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import type { AppStateDto, HealthDay, HealthStatus, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
 import { MobileProductivity } from "../views/mobile/MobileProductivity";
+import { MobileAnalysis } from "../views/mobile/MobileAnalysis";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
 import { MobileLabelDetail, MobileLabels } from "../views/mobile/MobileLabels";
@@ -155,6 +156,43 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
     void refreshProductivity();
     return refreshCounts();
   }, [refreshCounts, refreshProductivity]);
+
+  // 分析 (M-22, M-23): status and days are read when the sheet opens, on return to the front and when a
+  // summary file changed (this iPhone's read or another device's sync).
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null);
+  const [healthDays, setHealthDays] = useState<HealthDay[]>([]);
+  const loadHealth = useCallback(async (read: boolean) => {
+    try {
+      const status = await api.healthStatus();
+      setHealthStatus(status);
+      if (read && status === "unnecessary") await api.healthRefresh();
+      setHealthDays(await api.healthDays());
+    } catch (e) {
+      showErrorRef.current(e);
+    }
+  }, []);
+  useEffect(() => {
+    if (!analysisOpen) return;
+    void loadHealth(true);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadHealth(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const off = onMetricsChanged(() => void loadHealth(false));
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      off();
+    };
+  }, [analysisOpen, loadHealth]);
+  const allowHealth = useCallback(async () => {
+    try {
+      await api.healthRequest();
+    } catch (e) {
+      showErrorRef.current(e);
+    }
+    await loadHealth(true);
+  }, [loadHealth]);
 
   const commentCounts = useCommentCounts(summaries.map((s) => s.name));
   const attachmentCounts = useAttachmentCounts(summaries.map((s) => s.name));
@@ -728,6 +766,15 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         onSettingsChange={(next) => void productivity.save(next)}
         onClose={() => setProductivityOpen(false)}
       />
+      <MobileAnalysis
+        open={analysisOpen}
+        status={healthStatus}
+        days={healthDays}
+        today={today}
+        weekStart={settingsPanes.datetime.weekStart}
+        onAllow={allowHealth}
+        onClose={() => setAnalysisOpen(false)}
+      />
       <BottomSheet fill size="large" open={calendarEvent !== null} title="予定" onClose={closeCalendarEvent}>
         {calendarEvent && <CalendarEventDetail event={calendarEvent} today={today} />}
       </BottomSheet>
@@ -1063,6 +1110,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
         onSync={headerSync}
         onOpenProductivity={() => setProductivityOpen(true)}
+        onOpenAnalysis={() => setAnalysisOpen(true)}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}
