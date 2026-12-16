@@ -129,6 +129,7 @@ pub fn run() {
                 }) {
                     eprintln!("network monitor: {e}");
                 }
+                commands::health::on_launch(app.handle());
             }
             #[cfg(desktop)]
             tray::setup(app.handle());
@@ -162,6 +163,10 @@ pub fn run() {
             commands::docs::save_doc,
             commands::docs::delete_doc,
             commands::productivity::productivity_summary,
+            commands::health::health_status,
+            commands::health::health_request,
+            commands::health::health_refresh,
+            commands::health::health_days,
             commands::productivity::productivity_settings,
             commands::productivity::set_productivity_settings,
             commands::comments::list_comments,
@@ -271,6 +276,7 @@ pub fn run() {
             if launched.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 commands::sync::on_resumed(handle);
                 scheduler::on_resumed(handle);
+                commands::health::refresh_in_background(handle, false);
             }
         }
         // iOS: going to the background. Nothing is closed (spec 3.4): the proxy is checked on
