@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>M-23 ヘルスケアの許可</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      svg text { stroke: none; fill: #8A8A8A; font-family: "Noto Sans JP", system-ui, sans-serif; }
+
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      h3 { margin: 0 0 10px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #444444; margin-bottom: 6px; }
+      .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #DC4C3E; margin-right: 5px; vertical-align: -1px; }
+      .legend i.line { height: 3px; border-radius: 2px; background: #246FE0; vertical-align: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: #F2EFED; font-size: 12px; color: #202020; margin-left: auto; }
+      .chip svg { width: 14px; height: 14px; }
+      .eff { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; }
+      .eff .name { width: 132px; font-size: 13px; font-weight: 600; }
+      .eff .name small { display: block; font-weight: 400; color: #8A8A8A; font-size: 11px; }
+      .eff .txt { flex: 1; font-size: 13px; line-height: 1.5; }
+      .eff .txt small { display: block; color: #8A8A8A; font-size: 12px; }
+      .eff .val { font-size: 17px; font-weight: 700; min-width: 58px; text-align: right; }
+      .eff .val.up { color: #058527; }
+      .eff .val.down { color: #DC4C3E; }
+      .eff.none .txt, .eff.none .val { color: #A0A0A0; }
+      .note { font-size: 12px; color: #8A8A8A; margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+      .note svg { width: 14px; height: 14px; margin-top: 2px; }
+      .mark { display: inline-block; font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; vertical-align: 1px; }
+
+      .frame { position: relative; width: 390px; height: 844px; overflow: hidden; background: #BDB8B4; }
+      .status { position: absolute; left: 30px; top: 16px; font-size: 15px; font-weight: 600; }
+      .sheet { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: #FFFFFF; border-radius: 28px 28px 0 0; overflow: hidden; }
+      .bar { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+      .bar .title { font-size: 17px; font-weight: 700; }
+      .pill { height: 44px; padding: 0 16px; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 6px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 16px; font-weight: 500; }
+      .round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.14); background: #FFFFFF; }
+      .round.ok { background: #DC4C3E; color: #FFFFFF; }
+      .round svg { width: 22px; height: 22px; }
+      .sec { margin: 0 12px; padding: 14px 0 12px; border-bottom: 1px solid #E6E6E6; }
+      .mini .t { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+      .mini .t b { font-weight: 600; }
+      .mini .t span { color: #8A8A8A; }
+      .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 13px; }
+      .cal .wd { color: #8A8A8A; font-size: 11px; padding: 4px 0; }
+      .cal .d { height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 10px; gap: 3px; }
+      .cal .d i { width: 6px; height: 6px; border-radius: 3px; background: #DC4C3E; }
+      .cal .d i.lo { opacity: .35; }
+      .cal .d.sel { background: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .cal .d.sel i { background: #FFFFFF; }
+      .cal .d.fut { color: #C8C8C8; }
+      .kv { display: flex; justify-content: space-between; font-size: 14px; padding: 8px 0; border-bottom: 1px solid #F2F2F2; }
+      .kv span:first-child { color: #666666; }
+      .kv b { font-weight: 600; }
+      .task { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 7px 0; }
+      .task .ck { width: 18px; height: 18px; border-radius: 9px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .task .ck svg { width: 11px; height: 11px; stroke-width: 3; }
+      .task .pt { margin-left: auto; color: #058527; font-weight: 600; }
+      .lbl { font-size: 13px; color: #8A8A8A; margin: 14px 0 2px; font-weight: 600; }
+      .row { display: flex; align-items: center; gap: 12px; height: 50px; border-bottom: 1px solid #EEEEEE; font-size: 15px; }
+      .row .sw { margin-left: auto; width: 46px; height: 28px; border-radius: 14px; background: #34C759; position: relative; }
+      .row .sw::after { content: ""; position: absolute; top: 2px; left: 20px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+      .row .sw.off { background: #E2E2E2; }
+      .row .sw.off::after { left: 2px; }
+      .row .src { font-size: 12px; color: #8A8A8A; }
+      .help { font-size: 13px; color: #666666; line-height: 1.6; }
+      .btn-main { height: 48px; border-radius: 10px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; font-size: 16px; font-weight: 600; }
+      .box { background: #F7F5F3; border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.7; }
+      .box b { font-weight: 600; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="M-23 ヘルスケアの許可" class="frame">
+      <div class="status">9:41</div>
+      <div class="sheet">
+        <div class="bar"><div style="width:44px"></div><div class="title">分析</div><div class="round"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg></div></div>
+        <div style="padding:8px 20px 0">
+          <div style="display:grid;place-items:center;margin:18px 0 10px"><div style="width:64px;height:64px;border-radius:16px;background:#FDEDEB;color:#DC4C3E;display:grid;place-items:center"><svg style="width:34px;height:34px" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg></div></div>
+          <div style="text-align:center;font-size:20px;font-weight:700;margin-bottom:10px">ヘルスケアと比べる</div>
+          <div class="help" style="text-align:center;margin-bottom:22px">睡眠や歩数を読み、生産性の点と並べて見られるようにします。読むだけで、ヘルスケアに書き込みはしません。読んだ値は 1 日のまとめにしてデータフォルダに置き、Mac でも同じ分析を見られます。</div>
+          <div class="btn-main">ヘルスケアを許可</div>
+          <div style="text-align:center;font-size:15px;color:#444;margin:16px 0 26px">あとで</div>
+          <div class="box"><b>許可の画面が出ないときは</b><br>設定 &gt; プライバシーとセキュリティ &gt; ヘルスケア &gt; PowerToDo を開き、読む項目をオンにしてください。そのあとこの画面に戻ると、読み始めます。</div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

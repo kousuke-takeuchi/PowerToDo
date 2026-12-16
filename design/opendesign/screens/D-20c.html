@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>D-20c 表示する項目</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      svg text { stroke: none; fill: #8A8A8A; font-family: "Noto Sans JP", system-ui, sans-serif; }
+
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      h3 { margin: 0 0 10px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #444444; margin-bottom: 6px; }
+      .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #DC4C3E; margin-right: 5px; vertical-align: -1px; }
+      .legend i.line { height: 3px; border-radius: 2px; background: #246FE0; vertical-align: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: #F2EFED; font-size: 12px; color: #202020; margin-left: auto; }
+      .chip svg { width: 14px; height: 14px; }
+      .eff { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; }
+      .eff .name { width: 132px; font-size: 13px; font-weight: 600; }
+      .eff .name small { display: block; font-weight: 400; color: #8A8A8A; font-size: 11px; }
+      .eff .txt { flex: 1; font-size: 13px; line-height: 1.5; }
+      .eff .txt small { display: block; color: #8A8A8A; font-size: 12px; }
+      .eff .val { font-size: 17px; font-weight: 700; min-width: 58px; text-align: right; }
+      .eff .val.up { color: #058527; }
+      .eff .val.down { color: #DC4C3E; }
+      .eff.none .txt, .eff.none .val { color: #A0A0A0; }
+      .note { font-size: 12px; color: #8A8A8A; margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+      .note svg { width: 14px; height: 14px; margin-top: 2px; }
+      .mark { display: inline-block; font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; vertical-align: 1px; }
+
+      .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; background: #FFFFFF; }
+      .side { position: absolute; left: 0; top: 0; bottom: 0; width: 280px; background: #FCFAF8; padding: 52px 12px; }
+      .side .acc { display: flex; align-items: center; gap: 8px; height: 36px; font-size: 14px; font-weight: 600; }
+      .side .item { height: 34px; display: flex; align-items: center; padding: 0 8px; font-size: 14px; border-radius: 6px; }
+      .side .item.on { background: #FDEDEB; color: #DC4C3E; }
+      .main { position: absolute; left: 280px; top: 0; right: 0; bottom: 0; padding: 40px 48px; overflow: hidden; }
+      .head { display: flex; align-items: center; gap: 16px; }
+      .head h1 { margin: 0; font-size: 22px; font-weight: 700; }
+      .head .btn { margin-left: auto; font-size: 13px; color: #444; padding: 6px 12px; border-radius: 6px; background: #F2EFED; }
+      .tools { display: flex; align-items: center; gap: 24px; margin-top: 18px; }
+      .tools .seg { width: 320px; }
+      .card { border: 1px solid #EEEEEE; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+      .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+      .dlg { position: absolute; left: 520px; top: 120px; width: 400px; background: #FFFFFF; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); overflow: hidden; }
+      .dbar { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid #EEEEEE; }
+      .dbar .title { font-size: 16px; font-weight: 700; }
+      .dbar svg { width: 18px; height: 18px; }
+      .row { display: flex; align-items: center; gap: 12px; height: 46px; border-bottom: 1px solid #EEEEEE; font-size: 14px; padding: 0 16px; }
+      .row .cb { margin-left: auto; width: 18px; height: 18px; border-radius: 4px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .row .cb svg { width: 12px; height: 12px; stroke-width: 3; }
+      .row .cb.off { background: #FFFFFF; border: 1.5px solid #B0B0B0; }
+      .row .src { font-size: 12px; color: #8A8A8A; }
+      .empty { text-align: center; color: #666666; font-size: 14px; line-height: 1.8; padding: 28px 0 18px; }
+      .empty b { color: #202020; font-size: 15px; }
+      .empty svg { width: 40px; height: 40px; color: #C8C8C8; margin-bottom: 6px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="D-20c 表示する項目" class="frame">
+      <div class="side">
+        <div class="acc">PowerToDo</div>
+        <div class="item">生産性</div>
+        <div class="item on">分析</div>
+        <div class="item">受信トレイ</div><div class="item">今日</div><div class="item">近日</div><div class="item">フィルターとラベル</div>
+      </div>
+      <div class="main"><div class="head"><h1>分析</h1><span class="btn">表示する項目</span></div></div>
+      <div class="scrim"></div>
+      <div class="dlg">
+        <div class="dbar"><span style="width:18px"></span><span class="title">表示する項目</span><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg></div>
+        <div style="font-size:13px;color:#666;padding:12px 16px 4px">出す項目と並びを選びます。並びは「=」をドラッグして変えます。</div>
+        <div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>生産性の点</div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>完了数</div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>見積もりの合計</div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>睡眠<div class=src>ヘルスケア</div></div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>規則正しさ (寝た時刻、起きた時刻)<div class=src>ヘルスケア</div></div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>歩数<div class=src>ヘルスケア</div></div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>心拍数<div class=src>ヘルスケア</div></div><div class="cb off"></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>スクリーンタイム<div class=src>目安</div></div><div class="cb"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div><div class="row"><svg viewBox="0 0 24 24" style="width:18px;height:18px;color:#B0B0B0"><path d="M4 9h16M4 15h16" /></svg><div>アクティブエネルギー<div class=src>ヘルスケア</div></div><div class="cb off"></div></div>
+        <div style="font-size:12px;color:#8A8A8A;padding:12px 16px 16px">ヘルスケアの項目は、iPhone で許可した項目だけが並びます。</div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>M-22b 分析 (項目ごと)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      svg text { stroke: none; fill: #8A8A8A; font-family: "Noto Sans JP", system-ui, sans-serif; }
+
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      h3 { margin: 0 0 10px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #444444; margin-bottom: 6px; }
+      .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #DC4C3E; margin-right: 5px; vertical-align: -1px; }
+      .legend i.line { height: 3px; border-radius: 2px; background: #246FE0; vertical-align: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: #F2EFED; font-size: 12px; color: #202020; margin-left: auto; }
+      .chip svg { width: 14px; height: 14px; }
+      .eff { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; }
+      .eff .name { width: 132px; font-size: 13px; font-weight: 600; }
+      .eff .name small { display: block; font-weight: 400; color: #8A8A8A; font-size: 11px; }
+      .eff .txt { flex: 1; font-size: 13px; line-height: 1.5; }
+      .eff .txt small { display: block; color: #8A8A8A; font-size: 12px; }
+      .eff .val { font-size: 17px; font-weight: 700; min-width: 58px; text-align: right; }
+      .eff .val.up { color: #058527; }
+      .eff .val.down { color: #DC4C3E; }
+      .eff.none .txt, .eff.none .val { color: #A0A0A0; }
+      .note { font-size: 12px; color: #8A8A8A; margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+      .note svg { width: 14px; height: 14px; margin-top: 2px; }
+      .mark { display: inline-block; font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; vertical-align: 1px; }
+
+      .frame { position: relative; width: 390px; height: 844px; overflow: hidden; background: #BDB8B4; }
+      .status { position: absolute; left: 30px; top: 16px; font-size: 15px; font-weight: 600; }
+      .sheet { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: #FFFFFF; border-radius: 28px 28px 0 0; overflow: hidden; }
+      .bar { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+      .bar .title { font-size: 17px; font-weight: 700; }
+      .pill { height: 44px; padding: 0 16px; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 6px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 16px; font-weight: 500; }
+      .round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.14); background: #FFFFFF; }
+      .round.ok { background: #DC4C3E; color: #FFFFFF; }
+      .round svg { width: 22px; height: 22px; }
+      .sec { margin: 0 12px; padding: 14px 0 12px; border-bottom: 1px solid #E6E6E6; }
+      .mini .t { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+      .mini .t b { font-weight: 600; }
+      .mini .t span { color: #8A8A8A; }
+      .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 13px; }
+      .cal .wd { color: #8A8A8A; font-size: 11px; padding: 4px 0; }
+      .cal .d { height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 10px; gap: 3px; }
+      .cal .d i { width: 6px; height: 6px; border-radius: 3px; background: #DC4C3E; }
+      .cal .d i.lo { opacity: .35; }
+      .cal .d.sel { background: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .cal .d.sel i { background: #FFFFFF; }
+      .cal .d.fut { color: #C8C8C8; }
+      .kv { display: flex; justify-content: space-between; font-size: 14px; padding: 8px 0; border-bottom: 1px solid #F2F2F2; }
+      .kv span:first-child { color: #666666; }
+      .kv b { font-weight: 600; }
+      .task { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 7px 0; }
+      .task .ck { width: 18px; height: 18px; border-radius: 9px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .task .ck svg { width: 11px; height: 11px; stroke-width: 3; }
+      .task .pt { margin-left: auto; color: #058527; font-weight: 600; }
+      .lbl { font-size: 13px; color: #8A8A8A; margin: 14px 0 2px; font-weight: 600; }
+      .row { display: flex; align-items: center; gap: 12px; height: 50px; border-bottom: 1px solid #EEEEEE; font-size: 15px; }
+      .row .sw { margin-left: auto; width: 46px; height: 28px; border-radius: 14px; background: #34C759; position: relative; }
+      .row .sw::after { content: ""; position: absolute; top: 2px; left: 20px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+      .row .sw.off { background: #E2E2E2; }
+      .row .sw.off::after { left: 2px; }
+      .row .src { font-size: 12px; color: #8A8A8A; }
+      .help { font-size: 13px; color: #666666; line-height: 1.6; }
+      .btn-main { height: 48px; border-radius: 10px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; font-size: 16px; font-weight: 600; }
+      .box { background: #F7F5F3; border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.7; }
+      .box b { font-weight: 600; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="M-22b 分析 (項目ごと)" class="frame">
+      <div class="status">9:41</div>
+      <div class="sheet">
+        <div class="bar"><div class="pill">項目</div><div class="title">分析</div><div class="round ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div>
+        <div style="margin:0 12px"><h3 style="margin:4px 0 0">項目ごと</h3></div>
+        <div class="sec mini"><div class="t"><b>生産性の点</b><span>平均 16.7</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="2.4" y="24.3" width="7.1" height="17.7" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="14.2" y="14.1" width="7.1" height="27.9" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="26.0" y="19.2" width="7.1" height="22.8" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="37.8" y="30.6" width="7.1" height="11.4" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="49.6" y="42.0" width="7.1" height="0.0" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="61.4" y="10.3" width="7.1" height="31.7" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="73.2" y="17.9" width="7.1" height="24.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="85.0" y="15.4" width="7.1" height="26.6" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="96.8" y="20.5" width="7.1" height="21.5" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="108.6" y="26.8" width="7.1" height="15.2" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="120.4" y="15.4" width="7.1" height="26.6" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="132.2" y="17.9" width="7.1" height="24.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="144.0" y="16.7" width="7.1" height="25.3" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="155.8" y="28.1" width="7.1" height="13.9" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="167.7" y="15.4" width="7.1" height="26.6" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="179.5" y="31.9" width="7.1" height="10.1" rx="1.5" fill="#DC4C3E" stroke="none" /></svg></div><div class="sec mini"><div class="t"><b>完了数</b><span>平均 3.8 件</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="2.4" y="25.7" width="7.1" height="16.3" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="14.2" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="26.0" y="20.3" width="7.1" height="21.7" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="37.8" y="31.1" width="7.1" height="10.9" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="49.6" y="42.0" width="7.1" height="0.0" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="61.4" y="9.4" width="7.1" height="32.6" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="73.2" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="85.0" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="96.8" y="20.3" width="7.1" height="21.7" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="108.6" y="25.7" width="7.1" height="16.3" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="120.4" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="132.2" y="20.3" width="7.1" height="21.7" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="144.0" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="155.8" y="25.7" width="7.1" height="16.3" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="167.7" y="14.9" width="7.1" height="27.1" rx="1.5" fill="#DC4C3E" stroke="none" /><rect x="179.5" y="31.1" width="7.1" height="10.9" rx="1.5" fill="#DC4C3E" stroke="none" /></svg></div><div class="sec mini"><div class="t"><b>見積もりの合計</b><span>平均 2 時間</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="2.4" y="27.8" width="7.1" height="14.2" rx="1.5" fill="#EB8909" stroke="none" /><rect x="14.2" y="13.5" width="7.1" height="28.5" rx="1.5" fill="#EB8909" stroke="none" /><rect x="26.0" y="18.2" width="7.1" height="23.8" rx="1.5" fill="#EB8909" stroke="none" /><rect x="37.8" y="32.5" width="7.1" height="9.5" rx="1.5" fill="#EB8909" stroke="none" /><rect x="49.6" y="42.0" width="7.1" height="0.0" rx="1.5" fill="#EB8909" stroke="none" /><rect x="61.4" y="8.8" width="7.1" height="33.2" rx="1.5" fill="#EB8909" stroke="none" /><rect x="73.2" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#EB8909" stroke="none" /><rect x="85.0" y="18.2" width="7.1" height="23.8" rx="1.5" fill="#EB8909" stroke="none" /><rect x="96.8" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#EB8909" stroke="none" /><rect x="108.6" y="27.8" width="7.1" height="14.2" rx="1.5" fill="#EB8909" stroke="none" /><rect x="120.4" y="18.2" width="7.1" height="23.8" rx="1.5" fill="#EB8909" stroke="none" /><rect x="132.2" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#EB8909" stroke="none" /><rect x="144.0" y="13.5" width="7.1" height="28.5" rx="1.5" fill="#EB8909" stroke="none" /><rect x="155.8" y="32.5" width="7.1" height="9.5" rx="1.5" fill="#EB8909" stroke="none" /><rect x="167.7" y="18.2" width="7.1" height="23.8" rx="1.5" fill="#EB8909" stroke="none" /><rect x="179.5" y="37.2" width="7.1" height="4.8" rx="1.5" fill="#EB8909" stroke="none" /></svg></div><div class="sec mini"><div class="t"><b>睡眠</b><span>平均 6 時間 56 分</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="2.4" y="14.6" width="7.1" height="27.4" rx="1.5" fill="#246FE0" stroke="none" /><rect x="14.2" y="11.6" width="7.1" height="30.4" rx="1.5" fill="#246FE0" stroke="none" /><rect x="26.0" y="12.4" width="7.1" height="29.6" rx="1.5" fill="#246FE0" stroke="none" /><rect x="37.8" y="17.5" width="7.1" height="24.5" rx="1.5" fill="#246FE0" stroke="none" /><rect x="49.6" y="7.8" width="7.1" height="34.2" rx="1.5" fill="#246FE0" stroke="none" /><rect x="61.4" y="9.9" width="7.1" height="32.1" rx="1.5" fill="#246FE0" stroke="none" /><rect x="73.2" y="12.9" width="7.1" height="29.1" rx="1.5" fill="#246FE0" stroke="none" /><rect x="85.0" y="10.8" width="7.1" height="31.2" rx="1.5" fill="#246FE0" stroke="none" /><rect x="96.8" y="12.0" width="7.1" height="30.0" rx="1.5" fill="#246FE0" stroke="none" /><rect x="108.6" y="18.8" width="7.1" height="23.2" rx="1.5" fill="#246FE0" stroke="none" /><rect x="120.4" y="13.3" width="7.1" height="28.7" rx="1.5" fill="#246FE0" stroke="none" /><rect x="132.2" y="11.2" width="7.1" height="30.8" rx="1.5" fill="#246FE0" stroke="none" /><rect x="144.0" y="12.4" width="7.1" height="29.6" rx="1.5" fill="#246FE0" stroke="none" /><rect x="155.8" y="16.7" width="7.1" height="25.3" rx="1.5" fill="#246FE0" stroke="none" /><rect x="167.7" y="12.9" width="7.1" height="29.1" rx="1.5" fill="#246FE0" stroke="none" /></svg></div><div class="sec mini"><div class="t"><b>規則正しさ</b><span>平均 0:42 - 7:38</span></div><svg viewBox="0 0 366 60" width="366" height="60" style="display:block"><line x1="0" y1="13.5" x2="366" y2="13.5" stroke="#EEEEEE" stroke-width="1" /><line x1="0" y1="41.8" x2="366" y2="41.8" stroke="#EEEEEE" stroke-width="1" /><rect x="3.0" y="16.3" width="5.9" height="30.7" rx="2" fill="#8E7CC3" stroke="none" /><rect x="14.8" y="14.4" width="5.9" height="34.0" rx="2" fill="#8E7CC3" stroke="none" /><rect x="26.6" y="15.3" width="5.9" height="33.1" rx="2" fill="#8E7CC3" stroke="none" /><rect x="38.4" y="20.5" width="5.9" height="27.4" rx="2" fill="#8E7CC3" stroke="none" /><rect x="50.2" y="12.0" width="5.9" height="38.3" rx="2" fill="#8E7CC3" stroke="none" /><rect x="62.0" y="13.9" width="5.9" height="35.9" rx="2" fill="#8E7CC3" stroke="none" /><rect x="73.8" y="17.2" width="5.9" height="32.6" rx="2" fill="#8E7CC3" stroke="none" /><rect x="85.6" y="14.9" width="5.9" height="35.0" rx="2" fill="#8E7CC3" stroke="none" /><rect x="97.4" y="15.8" width="5.9" height="33.6" rx="2" fill="#8E7CC3" stroke="none" /><rect x="109.2" y="22.0" width="5.9" height="26.0" rx="2" fill="#8E7CC3" stroke="none" /><rect x="121.0" y="17.7" width="5.9" height="32.1" rx="2" fill="#8E7CC3" stroke="none" /><rect x="132.8" y="14.4" width="5.9" height="34.5" rx="2" fill="#8E7CC3" stroke="none" /><rect x="144.6" y="15.3" width="5.9" height="33.1" rx="2" fill="#8E7CC3" stroke="none" /><rect x="156.4" y="20.1" width="5.9" height="28.4" rx="2" fill="#8E7CC3" stroke="none" /><rect x="168.2" y="17.2" width="5.9" height="32.6" rx="2" fill="#8E7CC3" stroke="none" /></svg></div><div class="sec mini"><div class="t"><b>歩数</b><span>平均 7,200 歩</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="2.4" y="22.7" width="7.1" height="19.3" rx="1.5" fill="#058527" stroke="none" /><rect x="14.2" y="13.8" width="7.1" height="28.2" rx="1.5" fill="#058527" stroke="none" /><rect x="26.0" y="18.6" width="7.1" height="23.4" rx="1.5" fill="#058527" stroke="none" /><rect x="37.8" y="31.9" width="7.1" height="10.1" rx="1.5" fill="#058527" stroke="none" /><rect x="49.6" y="9.7" width="7.1" height="32.3" rx="1.5" fill="#058527" stroke="none" /><rect x="61.4" y="7.2" width="7.1" height="34.8" rx="1.5" fill="#058527" stroke="none" /><rect x="73.2" y="17.0" width="7.1" height="25.0" rx="1.5" fill="#058527" stroke="none" /><rect x="85.0" y="12.2" width="7.1" height="29.8" rx="1.5" fill="#058527" stroke="none" /><rect x="96.8" y="15.7" width="7.1" height="26.3" rx="1.5" fill="#058527" stroke="none" /><rect x="108.6" y="29.0" width="7.1" height="13.0" rx="1.5" fill="#058527" stroke="none" /><rect x="120.4" y="21.1" width="7.1" height="20.9" rx="1.5" fill="#058527" stroke="none" /><rect x="132.2" y="11.0" width="7.1" height="31.0" rx="1.5" fill="#058527" stroke="none" /><rect x="144.0" y="16.7" width="7.1" height="25.3" rx="1.5" fill="#058527" stroke="none" /><rect x="155.8" y="25.5" width="7.1" height="16.5" rx="1.5" fill="#058527" stroke="none" /><rect x="167.7" y="17.6" width="7.1" height="24.4" rx="1.5" fill="#058527" stroke="none" /><rect x="179.5" y="37.6" width="7.1" height="4.4" rx="1.5" fill="#058527" stroke="none" /></svg></div><div class="sec mini" style="border-bottom:none"><div class="t"><b>スクリーンタイム<span class="mark">目安</span></b><span>平均 2 時間 41 分</span></div><svg viewBox="0 0 366 46" width="366" height="46" style="display:block"><line x1="0" y1="42" x2="366" y2="42" stroke="#EEEEEE" stroke-width="1" /><rect x="14.2" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="26.0" y="24.9" width="7.1" height="17.1" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="37.8" y="15.4" width="7.1" height="26.6" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="49.6" y="11.6" width="7.1" height="30.4" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="61.4" y="26.8" width="7.1" height="15.2" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="73.2" y="21.1" width="7.1" height="20.9" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="85.0" y="24.9" width="7.1" height="17.1" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="96.8" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="108.6" y="13.5" width="7.1" height="28.5" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="120.4" y="19.2" width="7.1" height="22.8" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="132.2" y="23.0" width="7.1" height="19.0" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="144.0" y="26.8" width="7.1" height="15.2" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="155.8" y="17.3" width="7.1" height="24.7" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="167.7" y="21.1" width="7.1" height="20.9" rx="1.5" fill="#9A9A9A" stroke="none" /><rect x="179.5" y="30.6" width="7.1" height="11.4" rx="1.5" fill="#9A9A9A" stroke="none" /></svg></div>
+      </div>
+    </div>
+  </body>
+</html>
