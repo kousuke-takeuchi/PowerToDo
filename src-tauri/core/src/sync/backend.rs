@@ -5,14 +5,14 @@
 //! The trait methods return boxed futures instead of being `async fn`, so the engine can hold an
 //! `Arc<dyn StorageBackend>` (an `async fn` in a trait is not dyn compatible).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 
 use chrono::NaiveDateTime;
 
-use super::sha256_hex;
+use super::{LogFolder, sha256_hex};
 
 /// A file in the remote root folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,24 +108,25 @@ pub trait StorageBackend: Send + Sync {
         })
     }
 
-    // ---- the `_activity` folder (completion log). Names are the leaf names (`<device>.jsonl`). ----
+    // ---- the log folders (`_activity`, `_metrics`). Names are the leaf names (`<device>.jsonl`). ----
     // Files are never archived or deleted: one missing on a side is copied again from the other.
 
-    /// The `*.jsonl` files directly in `_activity/`, `None` when the target has no such folder (it
+    /// The `*.jsonl` files directly in the folder, `None` when the target has no such folder (it
     /// is made on the first upload and stays). Complete or `Err`, like [`StorageBackend::list`].
-    fn list_activity(&self) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
+    fn list_log(&self, _folder: LogFolder) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
         Box::pin(async { Ok(None) })
     }
-    /// [`StorageBackend::upload`] inside `_activity/` (the folder is created when needed).
-    fn upload_activity<'a>(
+    /// [`StorageBackend::upload`] inside the folder (created when needed).
+    fn upload_log<'a>(
         &'a self,
+        _folder: LogFolder,
         _name: &'a str,
         _existing: Option<&'a RemoteFile>,
         _bytes: Vec<u8>,
     ) -> BoxFut<'a, RemoteFile> {
         Box::pin(async {
             Err(BackendError::Other(
-                "この同期先は完了ログを扱えません".into(),
+                "この同期先は記録のファイルを扱えません".into(),
             ))
         })
     }
@@ -181,8 +182,6 @@ pub trait StorageBackend: Send + Sync {
 const COMMENTS_PREFIX: &str = "_comments/";
 /// The same for project documents.
 const DOCS_PREFIX: &str = "_docs/";
-/// The same for the completion log.
-const ACTIVITY_PREFIX: &str = "_activity/";
 /// The same for attachment blobs.
 const ATTACHMENTS_PREFIX: &str = "_attachments/";
 
@@ -233,8 +232,8 @@ struct Inner {
     comments_folder: bool,
     /// The `_docs` folder exists (made by the first document upload).
     docs_folder: bool,
-    /// The `_activity` folder exists (made by the first log upload).
-    activity_folder: bool,
+    /// The log folders that exist (each made by its first upload).
+    log_folders: BTreeSet<LogFolder>,
 }
 
 /// An in-memory remote for tests. `version` is the SHA-256 of the content (or, with
@@ -294,20 +293,33 @@ impl MemoryBackend {
         inner.comments_folder = false;
     }
 
-    /// Someone deletes the `_activity` folder on the target (its files are gone, not archived).
-    pub fn wipe_activity(&self) {
+    /// Someone deletes a log folder on the target (its files are gone, not archived).
+    pub fn wipe_log(&self, folder: LogFolder) {
         let mut inner = self.lock();
         inner
             .files
-            .retain(|_, e| !e.name.starts_with(ACTIVITY_PREFIX));
-        inner.activity_folder = false;
+            .retain(|_, e| !e.name.starts_with(folder.key_prefix()));
+        inner.log_folders.remove(&folder);
     }
 
-    /// Someone deletes every file in `_activity` on the target by hand; the folder stays.
-    pub fn empty_activity(&self) {
+    /// Someone deletes every file in a log folder on the target by hand; the folder stays.
+    pub fn empty_log(&self, folder: LogFolder) {
         self.lock()
             .files
-            .retain(|_, e| !e.name.starts_with(ACTIVITY_PREFIX));
+            .retain(|_, e| !e.name.starts_with(folder.key_prefix()));
+    }
+
+    pub fn wipe_activity(&self) {
+        self.wipe_log(LogFolder::Activity);
+    }
+    pub fn empty_activity(&self) {
+        self.empty_log(LogFolder::Activity);
+    }
+    pub fn wipe_metrics(&self) {
+        self.wipe_log(LogFolder::Metrics);
+    }
+    pub fn empty_metrics(&self) {
+        self.empty_log(LogFolder::Metrics);
     }
 
     /// Someone deletes the `_docs` folder on the target (its files are gone, not archived).
@@ -577,20 +589,20 @@ impl StorageBackend for MemoryBackend {
         })
     }
 
-    fn list_activity(&self) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
+    fn list_log(&self, folder: LogFolder) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
         Box::pin(async move {
             let inner = self.lock();
             if let Some(f) = inner.list_failure {
                 return Err(f.error());
             }
-            if !inner.activity_folder {
+            if !inner.log_folders.contains(&folder) {
                 return Ok(None);
             }
             let mut files: Vec<RemoteFile> = inner
                 .files
                 .iter()
                 .filter_map(|(id, e)| {
-                    let leaf = e.name.strip_prefix(ACTIVITY_PREFIX)?;
+                    let leaf = e.name.strip_prefix(folder.key_prefix())?;
                     leaf.ends_with(".jsonl").then(|| RemoteFile {
                         name: leaf.to_string(),
                         ..Self::remote_file(id, e)
@@ -602,20 +614,21 @@ impl StorageBackend for MemoryBackend {
         })
     }
 
-    fn upload_activity<'a>(
+    fn upload_log<'a>(
         &'a self,
+        folder: LogFolder,
         name: &'a str,
         existing: Option<&'a RemoteFile>,
         bytes: Vec<u8>,
     ) -> BoxFut<'a, RemoteFile> {
         Box::pin(async move {
-            let full = format!("{ACTIVITY_PREFIX}{name}");
+            let full = format!("{}{name}", folder.key_prefix());
             let existing = existing.map(|f| RemoteFile {
                 name: full.clone(),
                 ..f.clone()
             });
             let f = self.upload(&full, existing.as_ref(), bytes).await?;
-            self.lock().activity_folder = true;
+            self.lock().log_folders.insert(folder);
             Ok(RemoteFile {
                 name: name.to_string(),
                 ..f

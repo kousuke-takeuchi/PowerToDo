@@ -140,7 +140,9 @@ fn to_line(day: &HealthDay) -> String {
 }
 
 fn file_of(paths: &Paths, device: &str) -> std::path::PathBuf {
-    paths.metrics_dir().join(format!("{HEALTH_PREFIX}{device}.jsonl"))
+    paths
+        .metrics_dir()
+        .join(format!("{HEALTH_PREFIX}{device}.jsonl"))
 }
 
 /// The newest reading per date of one file's bytes.
@@ -165,7 +167,9 @@ pub fn write_health(paths: &Paths, device: &str, days: &[HealthDay]) -> AppResul
     let mut by_date = BTreeMap::new();
     newest_by_date(&old_bytes, &mut by_date);
     for day in days {
-        let keep_old = by_date.get(&day.date).is_some_and(|old| old.same_values(day));
+        let keep_old = by_date
+            .get(&day.date)
+            .is_some_and(|old| old.same_values(day));
         if !keep_old {
             by_date.insert(day.date, day.clone());
         }
@@ -273,7 +277,13 @@ mod tests {
         let mut q = BTreeMap::new();
         q.insert(
             "HKQuantityTypeIdentifierStepCount".to_string(),
-            Quantity { unit: "count".into(), sum: Some(steps), avg: None, min: None, max: None },
+            Quantity {
+                unit: "count".into(),
+                sum: Some(steps),
+                avg: None,
+                min: None,
+                max: None,
+            },
         );
         HealthDay {
             date: d(date),
@@ -288,7 +298,9 @@ mod tests {
     }
     fn paths() -> (tempfile::TempDir, Paths) {
         let dir = tempfile::tempdir().unwrap();
-        let p = Paths { data_dir: dir.path().to_path_buf() };
+        let p = Paths {
+            data_dir: dir.path().to_path_buf(),
+        };
         (dir, p)
     }
     fn file(p: &Paths) -> std::path::PathBuf {
@@ -298,35 +310,78 @@ mod tests {
     #[test]
     fn days_are_written_one_line_each_and_read_back() {
         let (_g, p) = paths();
-        let days = [day("2026-12-14", "2026-12-16T08:00:00", 5000.0), day("2026-12-15", "2026-12-16T08:00:00", 7000.0)];
+        let days = [
+            day("2026-12-14", "2026-12-16T08:00:00", 5000.0),
+            day("2026-12-15", "2026-12-16T08:00:00", 7000.0),
+        ];
         assert!(write_health(&p, "dev-a", &days).unwrap());
         let text = std::fs::read_to_string(file(&p)).unwrap();
         assert_eq!(text.lines().count(), 2);
-        assert!(text.lines().next().unwrap().starts_with(r#"{"id":"2026-12-14@2026-12-16T08:00:00","#));
+        assert!(
+            text.lines()
+                .next()
+                .unwrap()
+                .starts_with(r#"{"id":"2026-12-14@2026-12-16T08:00:00","#)
+        );
         assert_eq!(read_health(&p).unwrap(), days.to_vec());
     }
 
     #[test]
     fn an_unchanged_day_keeps_its_line_and_the_file_is_not_written() {
         let (_g, p) = paths();
-        write_health(&p, "dev-a", &[day("2026-12-15", "2026-12-16T08:00:00", 7000.0)]).unwrap();
+        write_health(
+            &p,
+            "dev-a",
+            &[day("2026-12-15", "2026-12-16T08:00:00", 7000.0)],
+        )
+        .unwrap();
         let before = std::fs::read_to_string(file(&p)).unwrap();
         // Same values read again later: nothing changes on disk.
-        assert!(!write_health(&p, "dev-a", &[day("2026-12-15", "2026-12-16T09:00:00", 7000.0)]).unwrap());
+        assert!(
+            !write_health(
+                &p,
+                "dev-a",
+                &[day("2026-12-15", "2026-12-16T09:00:00", 7000.0)]
+            )
+            .unwrap()
+        );
         assert_eq!(std::fs::read_to_string(file(&p)).unwrap(), before);
         // A new value replaces the day's line.
-        assert!(write_health(&p, "dev-a", &[day("2026-12-15", "2026-12-16T10:00:00", 7500.0)]).unwrap());
+        assert!(
+            write_health(
+                &p,
+                "dev-a",
+                &[day("2026-12-15", "2026-12-16T10:00:00", 7500.0)]
+            )
+            .unwrap()
+        );
         let got = read_health(&p).unwrap();
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].q["HKQuantityTypeIdentifierStepCount"].sum, Some(7500.0));
-        assert_eq!(std::fs::read_to_string(file(&p)).unwrap().lines().count(), 1);
+        assert_eq!(
+            got[0].q["HKQuantityTypeIdentifierStepCount"].sum,
+            Some(7500.0)
+        );
+        assert_eq!(
+            std::fs::read_to_string(file(&p)).unwrap().lines().count(),
+            1
+        );
     }
 
     #[test]
     fn days_outside_the_reading_are_kept() {
         let (_g, p) = paths();
-        write_health(&p, "dev-a", &[day("2026-11-01", "2026-11-02T08:00:00", 3000.0)]).unwrap();
-        write_health(&p, "dev-a", &[day("2026-12-15", "2026-12-16T08:00:00", 7000.0)]).unwrap();
+        write_health(
+            &p,
+            "dev-a",
+            &[day("2026-11-01", "2026-11-02T08:00:00", 3000.0)],
+        )
+        .unwrap();
+        write_health(
+            &p,
+            "dev-a",
+            &[day("2026-12-15", "2026-12-16T08:00:00", 7000.0)],
+        )
+        .unwrap();
         let dates: Vec<_> = read_health(&p).unwrap().iter().map(|h| h.date).collect();
         assert_eq!(dates, [d("2026-11-01"), d("2026-12-15")]);
     }
@@ -343,8 +398,16 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].q["HKQuantityTypeIdentifierStepCount"].sum, Some(2.0));
         // Writing compacts the file to one line per day.
-        write_health(&p, "dev-a", &[day("2026-12-14", "2026-12-16T09:00:00", 3.0)]).unwrap();
-        assert_eq!(std::fs::read_to_string(file(&p)).unwrap().lines().count(), 2);
+        write_health(
+            &p,
+            "dev-a",
+            &[day("2026-12-14", "2026-12-16T09:00:00", 3.0)],
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file(&p)).unwrap().lines().count(),
+            2
+        );
     }
 
     #[test]
@@ -359,15 +422,43 @@ mod tests {
 
     #[test]
     fn sleep_is_filed_under_the_wake_day() {
-        let s = |stage, a: &str, b: &str| SleepSample { stage, start: t(a), end: t(b) };
+        let s = |stage, a: &str, b: &str| SleepSample {
+            stage,
+            start: t(a),
+            end: t(b),
+        };
         let nights = assign_sleep(&[
-            s(SleepStage::InBed, "2026-12-14T23:30:00", "2026-12-15T07:10:00"),
-            s(SleepStage::Core, "2026-12-14T23:50:00", "2026-12-15T02:00:00"),
-            s(SleepStage::Deep, "2026-12-15T02:00:00", "2026-12-15T03:00:00"),
-            s(SleepStage::Awake, "2026-12-15T03:00:00", "2026-12-15T03:10:00"),
-            s(SleepStage::Rem, "2026-12-15T03:10:00", "2026-12-15T07:00:00"),
+            s(
+                SleepStage::InBed,
+                "2026-12-14T23:30:00",
+                "2026-12-15T07:10:00",
+            ),
+            s(
+                SleepStage::Core,
+                "2026-12-14T23:50:00",
+                "2026-12-15T02:00:00",
+            ),
+            s(
+                SleepStage::Deep,
+                "2026-12-15T02:00:00",
+                "2026-12-15T03:00:00",
+            ),
+            s(
+                SleepStage::Awake,
+                "2026-12-15T03:00:00",
+                "2026-12-15T03:10:00",
+            ),
+            s(
+                SleepStage::Rem,
+                "2026-12-15T03:10:00",
+                "2026-12-15T07:00:00",
+            ),
             // An afternoon nap: counted on its day, but not as bedtime or wake time.
-            s(SleepStage::Asleep, "2026-12-15T14:00:00", "2026-12-15T14:30:00"),
+            s(
+                SleepStage::Asleep,
+                "2026-12-15T14:00:00",
+                "2026-12-15T14:30:00",
+            ),
         ]);
         assert_eq!(nights.len(), 1);
         let n = &nights[&d("2026-12-15")];

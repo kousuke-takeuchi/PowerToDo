@@ -130,6 +130,11 @@ export function onActivityChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("activity-changed", (p) => cb(p.files));
 }
 
+/** `metrics-changed`: health and screen time summary files (`health.<device>.jsonl`) a sync wrote here; the analysis reads again. */
+export function onMetricsChanged(cb: (files: string[]) => void): () => void {
+  return subscribe<{ files: string[] }>("metrics-changed", (p) => cb(p.files));
+}
+
 /** `docs-changed`: document files (`<project>.<id>.md`) written here or by a sync. */
 export function onDocsChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("docs-changed", (p) => cb(p.files));

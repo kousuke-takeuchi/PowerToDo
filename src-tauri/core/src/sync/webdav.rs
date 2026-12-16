@@ -14,6 +14,7 @@ use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_enco
 use unicode_normalization::UnicodeNormalization;
 use url::{Host, Url};
 
+use super::LogFolder;
 use super::backend::{BackendError, BoxFut, RemoteFile, StorageBackend};
 use super::resolve::ResolveError;
 use super::tls::install_crypto_provider;
@@ -27,9 +28,6 @@ const COMMENTS_DIR: &str = "_comments";
 /// `COMMENTS_DIR` as the `dir` of `child_url`.
 const COMMENTS_SUB: &str = "_comments/";
 const COMMENTS_ID_PREFIX: &str = "_comments/";
-/// The completion log's folder in the target, and its `child_url` form.
-const ACTIVITY_DIR: &str = "_activity";
-const ACTIVITY_SUB: &str = "_activity/";
 /// The project documents' folder in the target, and its `child_url` form.
 const DOCS_DIR: &str = "_docs";
 const DOCS_SUB: &str = "_docs/";
@@ -257,8 +255,8 @@ impl WebDavBackend {
         Url::parse(&format!("{}{COMMENTS_DIR}/", self.base)).expect("base plus a plain segment")
     }
 
-    fn activity_url(&self) -> Url {
-        Url::parse(&format!("{}{ACTIVITY_DIR}/", self.base)).expect("base plus a plain segment")
+    fn log_url(&self, folder: LogFolder) -> Url {
+        Url::parse(&format!("{}{}/", self.base, folder.dir())).expect("base plus a plain segment")
     }
 
     fn docs_url(&self) -> Url {
@@ -344,14 +342,17 @@ impl WebDavBackend {
         Ok(Some(files.into_iter().map(in_comments).collect()))
     }
 
-    /// The completion log files, `None` when `_activity/` does not exist.
-    async fn list_activity_files(&self) -> Result<Option<Vec<RemoteFile>>, BackendError> {
-        let url = self.activity_url();
+    /// The files of a log folder, `None` when the folder does not exist.
+    async fn list_log_files(
+        &self,
+        folder: LogFolder,
+    ) -> Result<Option<Vec<RemoteFile>>, BackendError> {
+        let url = self.log_url(folder);
         let Some(entries) = self.propfind(url.clone(), "1").await? else {
             return Ok(None);
         };
         let files = self.files_of(url, entries, super::is_activity_leaf)?;
-        Ok(Some(files.into_iter().map(in_activity).collect()))
+        Ok(Some(files.into_iter().map(|f| in_log(folder, f)).collect()))
     }
 
     /// The document files, `None` when `_docs/` does not exist.
@@ -657,8 +658,11 @@ impl StorageBackend for WebDavBackend {
             // A comment file's id carries its folder (see `in_comments`).
             let dir = if file.id.starts_with(COMMENTS_ID_PREFIX) {
                 COMMENTS_SUB
-            } else if file.id.starts_with(ACTIVITY_SUB) {
-                ACTIVITY_SUB
+            } else if let Some(folder) = LogFolder::ALL
+                .into_iter()
+                .find(|f| file.id.starts_with(f.key_prefix()))
+            {
+                folder.key_prefix()
             } else if file.id.starts_with(DOCS_SUB) {
                 DOCS_SUB
             } else if file.id.starts_with(ATTACHMENTS_SUB) {
@@ -707,21 +711,22 @@ impl StorageBackend for WebDavBackend {
         Box::pin(self.archive_in(COMMENTS_SUB, file))
     }
 
-    fn list_activity(&self) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
-        Box::pin(self.list_activity_files())
+    fn list_log(&self, folder: LogFolder) -> BoxFut<'_, Option<Vec<RemoteFile>>> {
+        Box::pin(self.list_log_files(folder))
     }
 
-    fn upload_activity<'a>(
+    fn upload_log<'a>(
         &'a self,
+        folder: LogFolder,
         name: &'a str,
         existing: Option<&'a RemoteFile>,
         bytes: Vec<u8>,
     ) -> BoxFut<'a, RemoteFile> {
         Box::pin(async move {
-            self.make_folder(self.activity_url()).await?;
-            self.upload_in(ACTIVITY_SUB, name, existing, bytes)
+            self.make_folder(self.log_url(folder)).await?;
+            self.upload_in(folder.key_prefix(), name, existing, bytes)
                 .await
-                .map(in_activity)
+                .map(|f| in_log(folder, f))
         })
     }
 
@@ -764,10 +769,10 @@ fn in_attachments(f: RemoteFile) -> RemoteFile {
     }
 }
 
-/// A file of `_activity/`: its id carries the folder, so `download` finds it.
-fn in_activity(f: RemoteFile) -> RemoteFile {
+/// A file of a log folder: its id carries the folder, so `download` finds it.
+fn in_log(folder: LogFolder, f: RemoteFile) -> RemoteFile {
     RemoteFile {
-        id: format!("{ACTIVITY_SUB}{}", f.name),
+        id: format!("{}{}", folder.key_prefix(), f.name),
         ..f
     }
 }
@@ -1299,7 +1304,13 @@ mod tests {
     async fn activity_listing_of_a_missing_folder_is_none() {
         let s = MockServer::start().await;
         mount(&s, "PROPFIND", "/powertodo/_activity/", 404, "").await;
-        assert!(backend(&s).list_activity().await.unwrap().is_none());
+        assert!(
+            backend(&s)
+                .list_log(LogFolder::Activity)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -1316,7 +1327,11 @@ mod tests {
             file_response("/powertodo/_activity/notes.txt", None, LM, 1),
         ]);
         mount(&s, "PROPFIND", "/powertodo/_activity/", 207, &body).await;
-        let files = backend(&s).list_activity().await.unwrap().unwrap();
+        let files = backend(&s)
+            .list_log(LogFolder::Activity)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].name, "dev-a.jsonl");
         assert_eq!(files[0].id, "_activity/dev-a.jsonl");
@@ -1342,7 +1357,7 @@ mod tests {
         )
         .await;
         let f = backend(&s)
-            .upload_activity("dev-a.jsonl", None, b"x\n".to_vec())
+            .upload_log(LogFolder::Activity, "dev-a.jsonl", None, b"x\n".to_vec())
             .await
             .unwrap();
         assert_eq!(
@@ -1362,6 +1377,108 @@ mod tests {
         let f = RemoteFile {
             id: "_activity/dev-a.jsonl".into(),
             name: "dev-a.jsonl".into(),
+            version: "v".into(),
+            modified: local(LM),
+            size: 5,
+        };
+        assert_eq!(backend(&s).download(&f).await.unwrap(), b"line\n");
+    }
+
+    // --- the _metrics folder (health and screen time summaries) -------------------------
+
+    #[tokio::test]
+    async fn metrics_listing_of_a_missing_folder_is_none() {
+        let s = MockServer::start().await;
+        mount(&s, "PROPFIND", "/powertodo/_metrics/", 404, "").await;
+        assert!(
+            backend(&s)
+                .list_log(LogFolder::Metrics)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn metrics_listing_reads_jsonl_files() {
+        let s = MockServer::start().await;
+        let body = multistatus(&[
+            collection_response("/powertodo/_metrics/"),
+            file_response(
+                "/powertodo/_metrics/health.dev-a.jsonl",
+                Some("&quot;e1&quot;"),
+                LM,
+                40,
+            ),
+            file_response("/powertodo/_metrics/notes.txt", None, LM, 1),
+        ]);
+        mount(&s, "PROPFIND", "/powertodo/_metrics/", 207, &body).await;
+        let files = backend(&s)
+            .list_log(LogFolder::Metrics)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "health.dev-a.jsonl");
+        assert_eq!(files[0].id, "_metrics/health.dev-a.jsonl");
+    }
+
+    #[tokio::test]
+    async fn metrics_upload_makes_the_folder_and_puts_inside_it() {
+        let s = MockServer::start().await;
+        mount(&s, "MKCOL", "/powertodo/_metrics/", 201, "").await;
+        mount(&s, "PUT", "/powertodo/_metrics/health.dev-a.jsonl", 201, "").await;
+        let stat = multistatus(&[file_response(
+            "/powertodo/_metrics/health.dev-a.jsonl",
+            Some("&quot;v1&quot;"),
+            LM,
+            3,
+        )]);
+        mount(
+            &s,
+            "PROPFIND",
+            "/powertodo/_metrics/health.dev-a.jsonl",
+            207,
+            &stat,
+        )
+        .await;
+        let f = backend(&s)
+            .upload_log(
+                LogFolder::Metrics,
+                "health.dev-a.jsonl",
+                None,
+                b"x\n".to_vec(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (f.name.as_str(), f.id.as_str(), f.version.as_str()),
+            (
+                "health.dev-a.jsonl",
+                "_metrics/health.dev-a.jsonl",
+                "\"v1\""
+            )
+        );
+        let reqs = requests(&s).await;
+        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+        assert_eq!(header_of(put, "if-none-match").as_deref(), Some("*"));
+        assert!(reqs.iter().any(|r| r.method.as_str() == "MKCOL"));
+    }
+
+    #[tokio::test]
+    async fn metrics_download_reads_from_the_folder() {
+        let s = MockServer::start().await;
+        mount(
+            &s,
+            "GET",
+            "/powertodo/_metrics/health.dev-a.jsonl",
+            200,
+            "line\n",
+        )
+        .await;
+        let f = RemoteFile {
+            id: "_metrics/health.dev-a.jsonl".into(),
+            name: "health.dev-a.jsonl".into(),
             version: "v".into(),
             modified: local(LM),
             size: 5,

@@ -719,6 +719,12 @@ impl SyncHost for TauriSyncHost {
             .emit("activity-changed", serde_json::json!({ "files": files }));
     }
 
+    fn metrics_changed(&self, files: &[String]) {
+        let _ = self
+            .app
+            .emit("metrics-changed", serde_json::json!({ "files": files }));
+    }
+
     fn projects_reloaded(&self, names: &[String]) {
         emit_changed(&self.app, names, ChangeReason::Sync);
         #[cfg(target_os = "ios")]
