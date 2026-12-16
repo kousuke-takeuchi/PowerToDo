@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { HealthDay } from "../types/model.ts";
-import { average, dayValue, formatItem, formatWindow, periodBuckets, series, sleepWindows } from "./analysis.ts";
+import { average, dayValue, formatItem, formatWindow, periodBuckets, series, shouldReadHealth, sleepWindows } from "./analysis.ts";
 
 const STEPS = "HKQuantityTypeIdentifierStepCount";
 const HR = "HKQuantityTypeIdentifierHeartRate";
@@ -56,4 +56,13 @@ test("values are written in Japanese units", () => {
   assert.equal(formatItem("steps", 7200.4), "7,200 歩");
   assert.equal(formatItem("heartRate", 61.6), "62 拍/分");
   assert.equal(formatItem("activeEnergy", 349.6), "350 kcal");
+});
+
+test("the sheet reads HealthKit only on opening or right after the person allowed it", () => {
+  assert.equal(shouldReadHealth("opened", null, "unnecessary"), true);
+  assert.equal(shouldReadHealth("opened", null, "shouldRequest"), false);
+  assert.equal(shouldReadHealth("returned", "unnecessary", "unnecessary"), false, "the app's own throttled read covers a return");
+  assert.equal(shouldReadHealth("returned", "shouldRequest", "unnecessary"), true, "allowed in Settings meanwhile");
+  assert.equal(shouldReadHealth("allowed", "shouldRequest", "unnecessary"), true);
+  assert.equal(shouldReadHealth("changed", "unnecessary", "unnecessary"), false);
 });

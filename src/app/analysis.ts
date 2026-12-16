@@ -1,4 +1,4 @@
-import type { HealthDay } from "../types/model.ts";
+import type { HealthDay, HealthStatus } from "../types/model.ts";
 
 export type AnalysisPeriod = "week" | "month" | "year" | "all";
 export type Bucket = { key: string; label: string; from: string; to: string };
@@ -133,4 +133,15 @@ export function formatItem(item: HealthItem, v: number): string {
     case "regularity":
       return "";
   }
+}
+
+/**
+ * Whether the analysis sheet asks for a HealthKit read now (`health_refresh`, not throttled).
+ * Opening reads; a return to the front or a changed file does not (the app's own throttled read
+ * on return covers it), unless reading has just become possible (allowed in Settings or the sheet).
+ */
+export function shouldReadHealth(why: "opened" | "returned" | "allowed" | "changed", before: HealthStatus | null, now: HealthStatus): boolean {
+  if (now !== "unnecessary") return false;
+  if (why === "opened") return true;
+  return before !== "unnecessary";
 }

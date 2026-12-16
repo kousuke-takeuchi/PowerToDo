@@ -8,6 +8,7 @@ import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react"
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
 import { MobileProductivity } from "../views/mobile/MobileProductivity";
 import { MobileAnalysis } from "../views/mobile/MobileAnalysis";
+import { shouldReadHealth } from "./analysis";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
 import { MobileLabelDetail, MobileLabels } from "../views/mobile/MobileLabels";
@@ -162,11 +163,14 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null);
   const [healthDays, setHealthDays] = useState<HealthDay[]>([]);
-  const loadHealth = useCallback(async (read: boolean) => {
+  const healthStatusRef = useRef<HealthStatus | null>(null);
+  const loadHealth = useCallback(async (why: "opened" | "returned" | "allowed" | "changed") => {
     try {
       const status = await api.healthStatus();
+      const before = healthStatusRef.current;
+      healthStatusRef.current = status;
       setHealthStatus(status);
-      if (read && status === "unnecessary") await api.healthRefresh();
+      if (shouldReadHealth(why, before, status)) await api.healthRefresh();
       setHealthDays(await api.healthDays());
     } catch (e) {
       showErrorRef.current(e);
@@ -174,12 +178,13 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
   }, []);
   useEffect(() => {
     if (!analysisOpen) return;
-    void loadHealth(true);
+    healthStatusRef.current = null;
+    void loadHealth("opened");
     const onVisible = () => {
-      if (document.visibilityState === "visible") void loadHealth(true);
+      if (document.visibilityState === "visible") void loadHealth("returned");
     };
     document.addEventListener("visibilitychange", onVisible);
-    const off = onMetricsChanged(() => void loadHealth(false));
+    const off = onMetricsChanged(() => void loadHealth("changed"));
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       off();
@@ -191,7 +196,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
     } catch (e) {
       showErrorRef.current(e);
     }
-    await loadHealth(true);
+    await loadHealth("allowed");
   }, [loadHealth]);
 
   const commentCounts = useCommentCounts(summaries.map((s) => s.name));
