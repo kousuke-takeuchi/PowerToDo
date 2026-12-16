@@ -60,6 +60,11 @@ impl Throttle {
         true
     }
 
+    /// A read is going on now.
+    pub fn running(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
+
     /// The read that `begin` let through has ended.
     pub fn end(&self, now: Instant) {
         let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -68,12 +73,21 @@ impl Throttle {
 }
 
 /// The reading as the days of the file: sleep joined into its wake day (a day with only sleep gets
-/// its own entry), sorted by date.
-pub fn build_days(reading: HealthReading, device: &str, read_at: NaiveDateTime) -> Vec<HealthDay> {
+/// its own entry), sorted by date. Days before `first` (the first day asked for) are left out: the
+/// sleep query reaches one day further back, and that day would come back with only part of a
+/// night and none of its other values, replacing what the file holds.
+pub fn build_days(
+    reading: HealthReading,
+    device: &str,
+    read_at: NaiveDateTime,
+    first: NaiveDate,
+) -> Vec<HealthDay> {
     let mut nights = metrics::assign_sleep(&reading.sleep);
+    nights.retain(|date, _| *date >= first);
     let mut days: Vec<HealthDay> = reading
         .days
         .into_iter()
+        .filter(|d| d.date >= first)
         .map(|d| HealthDay {
             sleep: nights.remove(&d.date),
             date: d.date,
@@ -148,7 +162,8 @@ mod ios {
             .naive_local()
             .with_nanosecond(0)
             .unwrap_or_default();
-        let days = build_days(reading, &device, read_at);
+        let first = read_at.date() - chrono::Days::new(u64::from(DAYS) - 1);
+        let days = build_days(reading, &device, read_at, first);
         let changed = with_store(&state, |s| metrics::write_health(s.paths(), &device, &days))?;
         if changed {
             state.sync.request(SyncReason::AfterSave);
@@ -161,13 +176,17 @@ mod ios {
     pub fn refresh_in_background(app: &AppHandle, force: bool) {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if !THROTTLE.begin(Instant::now(), force) {
+            if THROTTLE.begin(Instant::now(), force) {
+                if let Err(e) = refresh_now(&handle) {
+                    eprintln!("health read: {e}");
+                }
+                THROTTLE.end(Instant::now());
+            } else if THROTTLE.running() {
+                // The read going on tells HealthKit when it ends.
                 return;
             }
-            if let Err(e) = refresh_now(&handle) {
-                eprintln!("health read: {e}");
-            }
-            THROTTLE.end(Instant::now());
+            // A background delivery waits for this (or for its timeout) before iOS may suspend.
+            let _ = handle.powertodo_ios().health_read_done();
         });
     }
 
@@ -286,7 +305,7 @@ mod tests {
                    {"stage":"core","start":"2026-12-15T23:30:00","end":"2026-12-16T06:30:00"}]}"#;
         let reading: HealthReading = serde_json::from_str(json).unwrap();
         let at = NaiveDateTime::parse_from_str("2026-12-16T08:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
-        let days = build_days(reading, "dev-a", at);
+        let days = build_days(reading, "dev-a", at, NaiveDate::from_ymd_opt(2026, 12, 3).unwrap());
         assert_eq!(days.len(), 2);
         assert_eq!(days[0].date.to_string(), "2026-12-15");
         assert_eq!(days[0].sleep.as_ref().unwrap().asleep, 420.0);
@@ -297,11 +316,25 @@ mod tests {
     }
 
     #[test]
+    fn a_day_before_the_reading_is_never_written() {
+        // The night that ends on the day before the first day asked for comes back partly: it
+        // must not replace that day's stored values.
+        let json = r#"{"days":[{"date":"2026-12-03","q":{}}],
+          "sleep":[{"stage":"core","start":"2026-12-02T04:00:00","end":"2026-12-02T06:00:00"},
+                   {"stage":"core","start":"2026-12-02T23:00:00","end":"2026-12-03T06:00:00"}]}"#;
+        let reading: HealthReading = serde_json::from_str(json).unwrap();
+        let at = NaiveDateTime::parse_from_str("2026-12-16T08:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
+        let days = build_days(reading, "dev-a", at, NaiveDate::from_ymd_opt(2026, 12, 3).unwrap());
+        assert_eq!(days.iter().map(|d| d.date.to_string()).collect::<Vec<_>>(), ["2026-12-03"]);
+    }
+
+    #[test]
     fn the_throttle_lets_one_read_through_per_gap() {
         let t = Throttle::default();
         let t0 = std::time::Instant::now();
         assert!(t.begin(t0, false));
         assert!(!t.begin(t0, true), "never two at once");
+        assert!(t.running());
         t.end(t0);
         assert!(!t.begin(t0 + std::time::Duration::from_secs(60), false));
         assert!(t.begin(t0 + std::time::Duration::from_secs(60), true), "forced");

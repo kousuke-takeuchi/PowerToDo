@@ -41,17 +41,51 @@ final class HealthReader {
 
   /// Observer queries for `watched`, with background delivery. `changed` runs on every report
   /// (also once right after starting); the caller decides how often to read.
+  ///
+  /// The completion handler of each report is kept until `readDone()` (the app read and wrote) or
+  /// `finishTimeout` seconds, so iOS keeps a woken app running while it reads.
   func observe(_ changed: @escaping () -> Void) {
     guard observers.isEmpty, HKHealthStore.isHealthDataAvailable() else { return }
     for type in watched {
-      let q = HKObserverQuery(sampleType: type, predicate: nil) { _, finish, error in
-        if error == nil { changed() }
-        finish()
+      let q = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, finish, error in
+        guard let self = self, error == nil else {
+          finish()
+          return
+        }
+        self.finishLock.lock()
+        self.pendingFinishes.append(finish)
+        self.finishLock.unlock()
+        DispatchQueue.global().asyncAfter(deadline: .now() + HealthReader.finishTimeout) { [weak self] in
+          self?.readDone()
+        }
+        changed()
       }
       store.execute(q)
       observers.append(q)
       store.enableBackgroundDelivery(for: type, frequency: .immediate) { _, _ in }
     }
+  }
+
+  private let finishLock = NSLock()
+  private var pendingFinishes: [() -> Void] = []
+  /// Seconds a background delivery waits for the app's read before telling HealthKit it is done.
+  static let finishTimeout: Double = 25
+
+  /// The app read and wrote (or decided not to read): tell HealthKit every kept report is handled.
+  func readDone() {
+    finishLock.lock()
+    let all = pendingFinishes
+    pendingFinishes = []
+    finishLock.unlock()
+    all.forEach { $0() }
+  }
+
+  /// Set once the person was asked: from then on the observers start at plugin load, early enough
+  /// for a background launch by HealthKit.
+  static let askedKey = "powertodo.health.asked"
+  static var asked: Bool {
+    get { UserDefaults.standard.bool(forKey: askedKey) }
+    set { UserDefaults.standard.set(newValue, forKey: askedKey) }
   }
 
   // MARK: reading
@@ -89,7 +123,9 @@ final class HealthReader {
   }()
 
   /// The last `days` days (today included), in the device's calendar and time zone.
-  func read(days: Int) async -> Reading {
+  /// Throws on a failed query (for example the protected data closed while the phone locked): a
+  /// partial reading would replace good days in the file.
+  func read(days: Int) async throws -> Reading {
     let cal = Calendar.current
     let end = Date()
     let start = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: end))!
@@ -109,7 +145,7 @@ final class HealthReader {
       guard let unit = units[type] else { continue }
       let cumulative = type.aggregationStyle == .cumulative
       let options: HKStatisticsOptions = cumulative ? .cumulativeSum : [.discreteAverage, .discreteMin, .discreteMax]
-      for s in await statistics(type, options: options, from: start, to: end) {
+      for s in try await statistics(type, options: options, from: start, to: end) {
         let key = day(s.startDate)
         let q: Quantity
         if cumulative {
@@ -126,7 +162,7 @@ final class HealthReader {
 
     var sleep: [SleepSample] = []
     for type in readTypes.compactMap({ $0 as? HKCategoryType }) {
-      let found = await samples(type, from: cal.date(byAdding: .day, value: -1, to: start)!, to: end)
+      let found = try await samples(type, from: cal.date(byAdding: .day, value: -1, to: start)!, to: end)
       if type == HKCategoryType(.sleepAnalysis) {
         for case let s as HKCategorySample in found {
           guard let stage = HealthReader.stage(s.value) else { continue }
@@ -146,7 +182,7 @@ final class HealthReader {
       }
     }
 
-    for case let w as HKWorkout in await samples(HKObjectType.workoutType(), from: start, to: end) {
+    for case let w as HKWorkout in try await samples(HKObjectType.workoutType(), from: start, to: end) {
       let name = String(w.workoutActivityType.rawValue)
       touch(day(w.startDate)) {
         var x = $0.workouts[name] ?? Workout(count: 0, minutes: 0)
@@ -157,7 +193,7 @@ final class HealthReader {
     }
 
     if #available(iOS 18.0, *) {
-      for case let m as HKStateOfMind in await samples(HKObjectType.stateOfMindType(), from: start, to: end) {
+      for case let m as HKStateOfMind in try await samples(HKObjectType.stateOfMindType(), from: start, to: end) {
         touch(day(m.startDate)) {
           let cur = $0.mind ?? Mind(count: 0, valence: 0)
           let n = cur.count + 1
@@ -181,12 +217,21 @@ final class HealthReader {
     }
   }
 
-  private func statistics(_ type: HKQuantityType, options: HKStatisticsOptions, from: Date, to: Date) async -> [HKStatistics] {
-    await withCheckedContinuation { cont in
+  /// `HKError.errorNoData` is no data, not a failure.
+  private static func isNoData(_ error: Error) -> Bool {
+    (error as? HKError)?.code == .errorNoData
+  }
+
+  private func statistics(_ type: HKQuantityType, options: HKStatisticsOptions, from: Date, to: Date) async throws -> [HKStatistics] {
+    try await withCheckedThrowingContinuation { cont in
       let q = HKStatisticsCollectionQuery(
         quantityType: type, quantitySamplePredicate: HKQuery.predicateForSamples(withStart: from, end: to),
         options: options, anchorDate: from, intervalComponents: DateComponents(day: 1))
-      q.initialResultsHandler = { _, result, _ in
+      q.initialResultsHandler = { _, result, error in
+        if let error = error, !HealthReader.isNoData(error) {
+          cont.resume(throwing: error)
+          return
+        }
         var out: [HKStatistics] = []
         result?.enumerateStatistics(from: from, to: to) { s, _ in out.append(s) }
         cont.resume(returning: out)
@@ -195,12 +240,18 @@ final class HealthReader {
     }
   }
 
-  private func samples(_ type: HKSampleType, from: Date, to: Date) async -> [HKSample] {
-    await withCheckedContinuation { cont in
+  private func samples(_ type: HKSampleType, from: Date, to: Date) async throws -> [HKSample] {
+    try await withCheckedThrowingContinuation { cont in
       let q = HKSampleQuery(
         sampleType: type, predicate: HKQuery.predicateForSamples(withStart: from, end: to),
         limit: HKObjectQueryNoLimit, sortDescriptors: nil
-      ) { _, result, _ in cont.resume(returning: result ?? []) }
+      ) { _, result, error in
+        if let error = error, !HealthReader.isNoData(error) {
+          cont.resume(throwing: error)
+        } else {
+          cont.resume(returning: result ?? [])
+        }
+      }
       store.execute(q)
     }
   }

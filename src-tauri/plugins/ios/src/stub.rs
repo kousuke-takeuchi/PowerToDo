@@ -64,4 +64,9 @@ impl<R: Runtime> PowerToDoIos<R> {
     pub fn on_health_change(&self, _handler: impl Fn() + Send + Sync + 'static) -> Result<()> {
         Err(Error::Unsupported)
     }
+
+    /// Always `Err(Error::Unsupported)` off iOS.
+    pub fn health_read_done(&self) -> Result<()> {
+        Err(Error::Unsupported)
+    }
 }

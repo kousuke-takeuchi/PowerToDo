@@ -191,15 +191,31 @@ class PowerToDoIosPlugin: Plugin, ASWebAuthenticationPresentationContextProvidin
   private struct StatusReply: Encodable { let status: String }
   private struct EmptyPayload: Encodable {}
 
+  /// Asked before: start the observers now, so a launch by HealthKit's background delivery has
+  /// them registered early. Their first reports wait for the Rust side's read (`healthReadDone`).
+  override func load(webview: WKWebView) {
+    if HealthReader.asked {
+      health.observe { [weak self] in try? self?.trigger("healthChanged", data: EmptyPayload()) }
+    }
+  }
+
   @objc func healthStatus(_ invoke: Invoke) {
-    health.status { invoke.resolve(StatusReply(status: $0)) }
+    health.status { status in
+      if status == "unnecessary" { HealthReader.asked = true }
+      invoke.resolve(StatusReply(status: status))
+    }
   }
 
   /// Resolves when HealthKit answers. In the spike the sheet never appeared and the answer came
   /// about 3 minutes later; the screen tells the person how to allow it in Settings meanwhile.
   @objc func healthRequest(_ invoke: Invoke) {
     health.request { error in
-      if let error = error { invoke.reject(error.localizedDescription) } else { invoke.resolve() }
+      if let error = error {
+        invoke.reject(error.localizedDescription)
+      } else {
+        HealthReader.asked = true
+        invoke.resolve()
+      }
     }
   }
 
@@ -207,9 +223,19 @@ class PowerToDoIosPlugin: Plugin, ASWebAuthenticationPresentationContextProvidin
     let args = try invoke.parseArgs(HealthDaysArgs.self)
     let health = self.health
     Task {
-      let reading = await health.read(days: max(1, args.days))
-      invoke.resolve(reading)
+      do {
+        let reading = try await health.read(days: max(1, args.days))
+        invoke.resolve(reading)
+      } catch {
+        invoke.reject(error.localizedDescription)
+      }
     }
+  }
+
+  /// The Rust side finished a read (or skipped it): background deliveries waiting on it are done.
+  @objc func healthReadDone(_ invoke: Invoke) {
+    health.readDone()
+    invoke.resolve()
   }
 
   /// Starts the observers once the Rust side registered its `healthChanged` listener.

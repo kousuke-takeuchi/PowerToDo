@@ -151,6 +151,14 @@ impl<R: Runtime> PowerToDoIos<R> {
             .map_err(|e| Error::Failed(e.to_string()))
     }
 
+    /// Tells HealthKit that the background deliveries waiting on a read are handled (the read
+    /// ended, failed or was skipped). Without it they end after 25 s.
+    pub fn health_read_done(&self) -> Result<()> {
+        self.0
+            .run_mobile_plugin::<()>("healthReadDone", ())
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
     /// Calls `handler` whenever HealthKit reports new samples of a watched type (also once right
     /// after starting, and when the app is woken in the background).
     pub fn on_health_change(&self, handler: impl Fn() + Send + Sync + 'static) -> Result<()> {
