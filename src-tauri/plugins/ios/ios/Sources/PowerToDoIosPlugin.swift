@@ -183,6 +183,41 @@ class PowerToDoIosPlugin: Plugin, ASWebAuthenticationPresentationContextProvidin
     }
   }
 
+  // MARK: HealthKit (spec 生産性 §1.2)
+
+  private let health = HealthReader()
+
+  private struct HealthDaysArgs: Decodable { let days: Int }
+  private struct StatusReply: Encodable { let status: String }
+  private struct EmptyPayload: Encodable {}
+
+  @objc func healthStatus(_ invoke: Invoke) {
+    health.status { invoke.resolve(StatusReply(status: $0)) }
+  }
+
+  /// Resolves when HealthKit answers. In the spike the sheet never appeared and the answer came
+  /// about 3 minutes later; the screen tells the person how to allow it in Settings meanwhile.
+  @objc func healthRequest(_ invoke: Invoke) {
+    health.request { error in
+      if let error = error { invoke.reject(error.localizedDescription) } else { invoke.resolve() }
+    }
+  }
+
+  @objc func healthRead(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(HealthDaysArgs.self)
+    let health = self.health
+    Task {
+      let reading = await health.read(days: max(1, args.days))
+      invoke.resolve(reading)
+    }
+  }
+
+  /// Starts the observers once the Rust side registered its `healthChanged` listener.
+  @objc func startHealthObserver(_ invoke: Invoke) {
+    health.observe { [weak self] in try? self?.trigger("healthChanged", data: EmptyPayload()) }
+    invoke.resolve()
+  }
+
   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
     return manager.viewController?.view.window ?? ASPresentationAnchor()
   }

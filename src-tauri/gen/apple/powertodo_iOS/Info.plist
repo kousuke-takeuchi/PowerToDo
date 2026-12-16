@@ -22,6 +22,10 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>タスクのコメントに添える写真を撮るために使います。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>睡眠や歩数を読み、生産性の点と並べて見るために使います。読むだけで、書き込みはしません。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>家の NAS と直接つないで同期を速くするために使います。</string>
 	<key>UIFileSharingEnabled</key>
@@ -44,7 +48,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>タスクのコメントに添える写真を撮るために使います。</string>
 </dict>
 </plist>
