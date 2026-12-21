@@ -135,6 +135,11 @@ export function onMetricsChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("metrics-changed", (p) => cb(p.files));
 }
 
+/** `journal-changed`: daily report files (`<device>.jsonl`) written here or by a sync. */
+export function onJournalChanged(cb: (files: string[]) => void): () => void {
+  return subscribe<{ files: string[] }>("journal-changed", (p) => cb(p.files));
+}
+
 /** `docs-changed`: document files (`<project>.<id>.md`) written here or by a sync. */
 export function onDocsChanged(cb: (files: string[]) => void): () => void {
   return subscribe<{ files: string[] }>("docs-changed", (p) => cb(p.files));

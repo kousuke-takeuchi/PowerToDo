@@ -108,7 +108,7 @@ pub trait StorageBackend: Send + Sync {
         })
     }
 
-    // ---- the log folders (`_activity`, `_metrics`). Names are the leaf names (`<device>.jsonl`). ----
+    // ---- the log folders (`_activity`, `_metrics`, `_journal`). Names are the leaf names (`<device>.jsonl`). ----
     // Files are never archived or deleted: one missing on a side is copied again from the other.
 
     /// The `*.jsonl` files directly in the folder, `None` when the target has no such folder (it
@@ -320,6 +320,12 @@ impl MemoryBackend {
     }
     pub fn empty_metrics(&self) {
         self.empty_log(LogFolder::Metrics);
+    }
+    pub fn wipe_journal(&self) {
+        self.wipe_log(LogFolder::Journal);
+    }
+    pub fn empty_journal(&self) {
+        self.empty_log(LogFolder::Journal);
     }
 
     /// Someone deletes the `_docs` folder on the target (its files are gone, not archived).

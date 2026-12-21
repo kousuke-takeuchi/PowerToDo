@@ -263,6 +263,8 @@ pub trait SyncHost: Send + Sync {
     fn activity_changed(&self, _files: &[String]) {}
     /// Summary files (`health.<device>.jsonl`, leaf names) a run wrote here: the analysis reads again.
     fn metrics_changed(&self, _files: &[String]) {}
+    /// Journal files (leaf names) a run wrote here: the daily report reads again.
+    fn journal_changed(&self, _files: &[String]) {}
     /// Document files (leaf names) a run wrote here: the screens showing them read them again.
     fn docs_changed(&self, _files: &[String]) {}
     /// Blobs (leaf names) a run wrote here: a record that waited for its file can show it now.
@@ -315,6 +317,8 @@ pub struct SyncReport {
     pub activity: Vec<String>,
     /// Summary files (`_metrics/`, leaf names) this run uploaded, downloaded or merged.
     pub metrics: Vec<String>,
+    /// Daily report files (`_journal/`, leaf names) this run uploaded, downloaded or merged.
+    pub journal: Vec<String>,
     /// Document files (leaf names) this run uploaded, downloaded, kept both versions of or archived.
     pub docs: Vec<String>,
     /// Attachment blobs (leaf names) this run copied to the target or from it (spec attachments §7).
@@ -1431,12 +1435,14 @@ impl SyncEngine {
             || !report.comments.is_empty()
             || !report.activity.is_empty()
             || !report.metrics.is_empty()
+            || !report.journal.is_empty()
             || !report.docs.is_empty()
             || !report.attachments.is_empty())
             && let Ok(files) = target.backend.list().await
             && let Ok(comment_files) = target.backend.list_comments().await
             && let Ok(activity_files) = target.backend.list_log(LogFolder::Activity).await
             && let Ok(metrics_files) = target.backend.list_log(LogFolder::Metrics).await
+            && let Ok(journal_files) = target.backend.list_log(LogFolder::Journal).await
             && let Ok(doc_files) = target.backend.list_docs().await
             && let Ok(blobs) = target.backend.list_attachments().await
         {
@@ -1450,6 +1456,11 @@ impl SyncEngine {
                 LogFolder::Metrics,
                 files,
                 metrics_files.as_deref().unwrap_or_default(),
+            );
+            let files = with_log(
+                LogFolder::Journal,
+                files,
+                journal_files.as_deref().unwrap_or_default(),
             );
             let files = with_docs(files, doc_files.as_deref().unwrap_or_default());
             let files = with_attachments(files, &blobs);
@@ -1472,6 +1483,12 @@ impl SyncEngine {
                         .metrics
                         .iter()
                         .map(|n| format!("{}{n}", LogFolder::Metrics.key_prefix())),
+                )
+                .chain(
+                    report
+                        .journal
+                        .iter()
+                        .map(|n| format!("{}{n}", LogFolder::Journal.key_prefix())),
                 )
                 .collect();
             let doc_keys: Vec<String> = report
@@ -1609,7 +1626,7 @@ fn list_attachment_names(dir: &Path) -> std::io::Result<BTreeSet<String>> {
     Ok(names)
 }
 
-/// The log files in `dir` (`_activity/`, `_metrics/`), leaf names; a missing folder has none. Unreadable
+/// The log files in `dir` (`_activity/`, `_metrics/`, `_journal/`), leaf names; a missing folder has none. Unreadable
 /// files are left out (they come back next time).
 fn list_log_files(dir: &Path) -> std::io::Result<Vec<LocalFile>> {
     let entries = match std::fs::read_dir(dir) {
@@ -2140,6 +2157,7 @@ impl SyncEngine {
                     match folder {
                         LogFolder::Activity => report.activity.push(name.clone()),
                         LogFolder::Metrics => report.metrics.push(name.clone()),
+                        LogFolder::Journal => report.journal.push(name.clone()),
                     }
                     if local_changed {
                         changed.push(name);
@@ -2164,6 +2182,7 @@ impl SyncEngine {
             match folder {
                 LogFolder::Activity => host.activity_changed(&changed),
                 LogFolder::Metrics => host.metrics_changed(&changed),
+                LogFolder::Journal => host.journal_changed(&changed),
             }
         }
         Ok(())
@@ -3196,6 +3215,7 @@ mod tests {
         Archived(String, bool),
         Renumbered(String, Vec<(u32, u32)>),
         MetricsChanged(Vec<String>),
+        JournalChanged(Vec<String>),
     }
 
     #[derive(Default)]
@@ -3244,6 +3264,9 @@ mod tests {
         }
         fn metrics_changed(&self, files: &[String]) {
             self.push(Event::MetricsChanged(files.to_vec()));
+        }
+        fn journal_changed(&self, files: &[String]) {
+            self.push(Event::JournalChanged(files.to_vec()));
         }
     }
 
@@ -3395,6 +3418,7 @@ mod tests {
             && r.comments.is_empty()
             && r.activity.is_empty()
             && r.metrics.is_empty()
+            && r.journal.is_empty()
             && r.docs.is_empty()
             && r.attachments.is_empty()
     }
@@ -3893,6 +3917,78 @@ mod tests {
         assert_eq!(
             remote
                 .list_log(LogFolder::Metrics)
+                .await
+                .unwrap()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    // ---- the daily report (`_journal/`) ----
+
+    fn journal_line() -> String {
+        r#"{"id":"2026-12-21@x","date":"2026-12-21","device":"dev-a","learned":"a","at":{"learned":"2026-12-21T21:00:00+09:00"}}"#.to_string()
+    }
+
+    fn put_journal(pc: &Pc, leaf: &str, lines: &[String]) {
+        let dir = pc.data.join(crate::store::journal::JOURNAL_DIR);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(leaf),
+            lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
+
+    fn journal_of(pc: &Pc, leaf: &str) -> Vec<String> {
+        let path = pc.data.join(crate::store::journal::JOURNAL_DIR).join(leaf);
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_journal_file_is_synced_like_the_log_and_never_archived() {
+        let remote = backend();
+        let (a, b) = two_pcs(&remote).await;
+        put_journal(&a, "dev-a.jsonl", &[journal_line()]);
+        let r = a.sync().await;
+        assert_eq!(r.journal, ["dev-a.jsonl"], "{r:?}");
+        assert!(r.activity.is_empty() && r.metrics.is_empty(), "{r:?}");
+        b.sync().await;
+        assert_eq!(journal_of(&b, "dev-a.jsonl"), [journal_line()]);
+        assert!(
+            b.events().iter().any(
+                |e| matches!(e, Event::JournalChanged(f) if f == &["dev-a.jsonl".to_string()])
+            )
+        );
+        // Gone on the target: copied up again, never archived.
+        remote.empty_journal();
+        let r = a.sync().await;
+        assert_eq!(r.journal, ["dev-a.jsonl"], "{r:?}");
+        assert!(remote.archived().is_empty(), "{:?}", remote.archived());
+        // Gone locally: copied down again.
+        fs::remove_file(a.data.join("_journal/dev-a.jsonl")).unwrap();
+        a.sync().await;
+        assert_eq!(journal_of(&a, "dev-a.jsonl"), [journal_line()]);
+        assert!(idle(&a.sync().await) && idle(&b.sync().await));
+    }
+
+    #[tokio::test]
+    async fn a_wiped_remote_journal_folder_is_filled_again() {
+        let remote = backend();
+        let (a, _b) = two_pcs(&remote).await;
+        put_journal(&a, "dev-a.jsonl", &[journal_line()]);
+        a.sync().await;
+        remote.wipe_journal();
+        let r = a.sync().await;
+        assert_eq!(r.outcome, RunOutcome::Done, "{r:?}");
+        assert_eq!(
+            remote
+                .list_log(LogFolder::Journal)
                 .await
                 .unwrap()
                 .unwrap()

@@ -1486,6 +1486,92 @@ mod tests {
         assert_eq!(backend(&s).download(&f).await.unwrap(), b"line\n");
     }
 
+    // --- the _journal folder (daily report) -------------------------
+
+    #[tokio::test]
+    async fn journal_listing_of_a_missing_folder_is_none() {
+        let s = MockServer::start().await;
+        mount(&s, "PROPFIND", "/powertodo/_journal/", 404, "").await;
+        assert!(
+            backend(&s)
+                .list_log(LogFolder::Journal)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn journal_listing_reads_jsonl_files() {
+        let s = MockServer::start().await;
+        let body = multistatus(&[
+            collection_response("/powertodo/_journal/"),
+            file_response(
+                "/powertodo/_journal/dev-a.jsonl",
+                Some("&quot;e1&quot;"),
+                LM,
+                40,
+            ),
+            file_response("/powertodo/_journal/notes.txt", None, LM, 1),
+        ]);
+        mount(&s, "PROPFIND", "/powertodo/_journal/", 207, &body).await;
+        let files = backend(&s)
+            .list_log(LogFolder::Journal)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "dev-a.jsonl");
+        assert_eq!(files[0].id, "_journal/dev-a.jsonl");
+    }
+
+    #[tokio::test]
+    async fn journal_upload_makes_the_folder_and_puts_inside_it() {
+        let s = MockServer::start().await;
+        mount(&s, "MKCOL", "/powertodo/_journal/", 201, "").await;
+        mount(&s, "PUT", "/powertodo/_journal/dev-a.jsonl", 201, "").await;
+        let stat = multistatus(&[file_response(
+            "/powertodo/_journal/dev-a.jsonl",
+            Some("&quot;v1&quot;"),
+            LM,
+            3,
+        )]);
+        mount(
+            &s,
+            "PROPFIND",
+            "/powertodo/_journal/dev-a.jsonl",
+            207,
+            &stat,
+        )
+        .await;
+        let f = backend(&s)
+            .upload_log(LogFolder::Journal, "dev-a.jsonl", None, b"x\n".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(
+            (f.name.as_str(), f.id.as_str(), f.version.as_str()),
+            ("dev-a.jsonl", "_journal/dev-a.jsonl", "\"v1\"")
+        );
+        let reqs = requests(&s).await;
+        let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+        assert_eq!(header_of(put, "if-none-match").as_deref(), Some("*"));
+        assert!(reqs.iter().any(|r| r.method.as_str() == "MKCOL"));
+    }
+
+    #[tokio::test]
+    async fn journal_download_reads_from_the_folder() {
+        let s = MockServer::start().await;
+        mount(&s, "GET", "/powertodo/_journal/dev-a.jsonl", 200, "line\n").await;
+        let f = RemoteFile {
+            id: "_journal/dev-a.jsonl".into(),
+            name: "dev-a.jsonl".into(),
+            version: "v".into(),
+            modified: local(LM),
+            size: 5,
+        };
+        assert_eq!(backend(&s).download(&f).await.unwrap(), b"line\n");
+    }
+
     // --- the _docs folder (project documents) -------------------------------------------
 
     const DOC: &str = "仕事.1792929845000-3f2a00000000009c.md";

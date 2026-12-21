@@ -37,6 +37,7 @@ fn log_prop(folder: LogFolder) -> &'static str {
     match folder {
         LogFolder::Activity => "activity",
         LogFolder::Metrics => "metrics",
+        LogFolder::Journal => "journal",
     }
 }
 /// The project documents' folder in the root.
@@ -291,7 +292,7 @@ impl GoogleDriveBackend {
         Ok(Some(files))
     }
 
-    /// The folders of a log folder kind in the root (`_activity`, `_metrics`): one, unless two
+    /// The folders of a log folder kind in the root (`_activity`, `_metrics`, `_journal`): one, unless two
     /// PCs made it at the same moment (new files go to the smallest id, the others are still read).
     async fn log_folders(&self, folder: LogFolder) -> Result<Vec<String>, BackendError> {
         let root = self.resolve_root().await?;
@@ -1406,6 +1407,83 @@ mod tests {
         let body = String::from_utf8_lossy(&post[0].body).to_string();
         assert!(
             body.contains("\"parents\":[\"met1\"]") && body.contains("application/x-ndjson"),
+            "{body}"
+        );
+    }
+
+    const JOURNAL_FOLDER_Q: &str = "mimeType='application/vnd.google-apps.folder' and appProperties has { key='powertodo' and value='journal' } and trashed=false and 'root1' in parents";
+    const JOURNAL_LIST_Q: &str =
+        "'jrn1' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'";
+
+    #[tokio::test]
+    async fn journal_listing_without_the_folder_is_none() {
+        let server = MockServer::start().await;
+        let b = backend(&server).await;
+        mount_root(&server).await;
+        mount_list(&server, JOURNAL_FOLDER_Q, json!({"files": []})).await;
+        assert_eq!(b.list_log(LogFolder::Journal).await.unwrap(), None);
+        assert!(
+            sent(&server, "POST").await.is_empty(),
+            "listing never creates the folder"
+        );
+    }
+
+    #[tokio::test]
+    async fn journal_listing_reads_the_journal_folder() {
+        let server = MockServer::start().await;
+        let b = backend(&server).await;
+        mount_root(&server).await;
+        mount_list(
+            &server,
+            JOURNAL_FOLDER_Q,
+            json!({"files": [{"id": "jrn1"}]}),
+        )
+        .await;
+        mount_list(
+            &server,
+            JOURNAL_LIST_Q,
+            json!({"files": [file_json("a1", "dev-a.jsonl", "m1"), file_json("x", "notes.txt", "m2")]}),
+        )
+        .await;
+        let files = b.list_log(LogFolder::Journal).await.unwrap().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            (files[0].id.as_str(), files[0].name.as_str()),
+            ("a1", "dev-a.jsonl")
+        );
+    }
+
+    #[tokio::test]
+    async fn journal_upload_creates_inside_the_journal_folder() {
+        let server = MockServer::start().await;
+        let b = backend(&server).await;
+        mount_root(&server).await;
+        mount_list(
+            &server,
+            JOURNAL_FOLDER_Q,
+            json!({"files": [{"id": "jrn1"}]}),
+        )
+        .await;
+        let exists_q = "'jrn1' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder' and name='dev-a.jsonl'";
+        mount_list(&server, exists_q, json!({"files": []})).await;
+        Mock::given(method("POST"))
+            .and(path("/upload/drive/v3/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(file_json(
+                "a9",
+                "dev-a.jsonl",
+                "m9",
+            )))
+            .mount(&server)
+            .await;
+        let f = b
+            .upload_log(LogFolder::Journal, "dev-a.jsonl", None, b"x\n".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(f.id, "a9");
+        let post = sent(&server, "POST").await;
+        let body = String::from_utf8_lossy(&post[0].body).to_string();
+        assert!(
+            body.contains("\"parents\":[\"jrn1\"]") && body.contains("application/x-ndjson"),
             "{body}"
         );
     }
