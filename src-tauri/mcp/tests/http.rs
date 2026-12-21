@@ -311,3 +311,33 @@ async fn a_daily_report_written_by_a_tool_reads_back() {
     assert!(text(&r).contains("先の日"));
     assert_eq!(s.rec.0.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn update_daily_report_takes_the_names_it_returns_and_refuses_unknown_ones() {
+    let s = start().await;
+    let r = s
+        .call(
+            "update_daily_report",
+            json!({"date": "2026-12-10", "rating": 4, "tomorrowNote": "早く寝る"}),
+        )
+        .await;
+    assert_ne!(r["isError"], true, "{r}");
+    let r = s
+        .call("get_daily_report", json!({"date": "2026-12-10"}))
+        .await;
+    let v: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(v["report"]["tomorrowNote"], "早く寝る");
+
+    let r = s
+        .call(
+            "update_daily_report",
+            json!({"date": "2026-12-10", "rating": 3, "mood": "good"}),
+        )
+        .await;
+    assert!(r.is_null() || r["isError"] == true, "{r}");
+    let r = s
+        .call("get_daily_report", json!({"date": "2026-12-10"}))
+        .await;
+    let v: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(v["report"]["rating"], 4);
+}

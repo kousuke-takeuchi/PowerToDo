@@ -119,7 +119,7 @@ npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --transport 
 | `update_doc` | 書く | 題名か本文を直す。body を渡すと本文全体が置き換わる。title と body のどちらも無いとエラー。`read_doc` が返した `updated` を `base_updated` に渡すと、読んだあとに別の場所で直されていたとき、上書きせず競合 (`conflict`) として別のドキュメントに残す。`base_updated` を省くと、書く直前に読んだ版が基準になり、読んでから書くまでの間の変更は守られない |
 | `get_daily_report` | 読む | その日の日報。`report` は手で書いた欄 (すべての端末の分を合わせた値)、`auto` は自動の部分 (その日に完了したタスク、カルマの点、次の日が期限のタスク)、`health` はその日のヘルスケア。カレンダーの予定は返さない (サーバーは Google のトークンを持たない) |
 | `list_daily_reports` | 読む | `from` から `to` までの書いた日を、新しい日から返す。日付、評価、タグ、各一覧の件数、わかったことの最初の行。`tag` で絞れる。`from` が `to` より後だとエラー。`to` は先の日でもよい |
-| `update_daily_report` | 書く | 渡した欄だけを書き換える。一覧の欄は丸ごと置き換わる。空にするときは `clear` (同じ欄を書き換えと `clear` の両方に入れるとエラー)。先の日はエラー |
+| `update_daily_report` | 書く | 渡した欄だけを書き換える。一覧の欄は丸ごと置き換わる。空にするときは `clear` (同じ欄を書き換えと `clear` の両方に入れるとエラー)。明日へのメモは `tomorrow_note` と `tomorrowNote` のどちらの名前でも受け取る。知らない名前の欄はエラー。先の日はエラー |
 | `add_daily_report_items` | 書く | `notes`、`consult`、`concerns` のどれかの最後に項目を足す。ほかの端末で書いた項目は残る。空の項目は無視し、すべて空ならエラー |
 
 ## 何をどこに書くか

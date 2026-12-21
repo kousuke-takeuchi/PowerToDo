@@ -222,10 +222,11 @@ pub struct ListDailyReportsParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateDailyReportParams {
     /// 日付 (YYYY-MM-DD)。今日より後の日は使えない。
     pub date: String,
-    /// 評価 (1〜5)。
+    /// 評価 (1〜5)。消すときは clear に rating を入れる。
     #[serde(default)]
     pub rating: Option<u8>,
     /// タグ (いまのタグをこの一覧で置き換える)。
@@ -243,8 +244,8 @@ pub struct UpdateDailyReportParams {
     /// わかったこと。
     #[serde(default)]
     pub learned: Option<String>,
-    /// 明日へのメモ。
-    #[serde(default)]
+    /// 明日へのメモ。get_daily_report が返す tomorrowNote の名前でも受け取る。
+    #[serde(default, alias = "tomorrowNote")]
     pub tomorrow_note: Option<String>,
     /// 空にする欄。rating、tags、notes、consult、concerns、learned、tomorrow_note のどれか。
     #[serde(default)]
