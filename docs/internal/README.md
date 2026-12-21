@@ -15,7 +15,7 @@
 | [iOS のビルド](ios-build.md) | iPhone への入れ方、署名、TestFlight、Google ログイン |
 | [手で確かめること](hand-checks.md) | 実機で確かめる項目 |
 | [ライセンス](third-party-licenses.md) | 依存するものと、そのライセンス |
-| [調査メモ](research/) | Excel の形、Todoist の見た目と操作、iOS と Tailscale の調査 |
+| [調査メモ](research/) | Excel の形、Todoist の見た目と操作、iOS と Tailscale の調査、日報と作業記録のアプリ |
 
 設計仕様は `docs/superpowers/specs/`、実装計画は `docs/superpowers/plans/` にある。画面のデザインは `design/` にある ([design/README.md](../../design/README.md))。
 
