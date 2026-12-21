@@ -63,6 +63,10 @@ impl Paths {
         self.data_dir.join(crate::store::metrics::METRICS_DIR)
     }
 
+    pub fn journal_dir(&self) -> PathBuf {
+        self.data_dir.join(crate::store::journal::JOURNAL_DIR)
+    }
+
     /// `_attachments/`: the blobs of every comment and description (spec attachments §2).
     pub fn attachments_dir(&self) -> PathBuf {
         self.data_dir.join(crate::store::attachments::DIR)

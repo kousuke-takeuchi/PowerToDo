@@ -7,6 +7,7 @@ pub mod common_book;
 pub mod external;
 pub mod fired;
 pub mod calendar_link;
+pub mod journal;
 pub mod labels;
 pub mod metrics;
 pub mod paths;
