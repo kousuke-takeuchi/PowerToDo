@@ -259,3 +259,10 @@ export type HealthDay = {
   workouts?: Record<string, { count: number; minutes: number }>;
   mind?: { count: number; valence: number };
 };
+
+/** Daily report fields (spec 日報 §1.1). */
+export interface JournalDay { date: string; rating: number | null; tags: string[]; notes: string[]; consult: string[]; concerns: string[]; learned: string; tomorrowNote: string; }
+export type JournalField = "rating" | "tags" | "notes" | "consult" | "concerns" | "learned" | "tomorrowNote";
+export type JournalPatch = Partial<Pick<JournalDay, JournalField>>;
+export interface JournalDoneItem { title: string | null; project: string | null; at: string; }
+export interface JournalAuto { done: JournalDoneItem[]; points: number | null; tomorrow: Task[]; }

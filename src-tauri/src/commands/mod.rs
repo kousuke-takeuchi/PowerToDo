@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod comments;
 pub mod docs;
 pub mod health;
+pub mod journal;
 pub mod notify_check;
 pub mod productivity;
 pub mod saver;
