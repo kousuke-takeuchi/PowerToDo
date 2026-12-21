@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>D-21b 日報の一覧 (日付ごと)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      .lbl { font-size: 13px; color: #8A8A8A; font-weight: 600; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+      .lbl .auto { font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; font-weight: 400; }
+      .blk { padding: 12px 0; border-bottom: 1px solid #EEEEEE; }
+      .rate { display: flex; gap: 10px; }
+      .rate div { width: 36px; height: 36px; border-radius: 18px; border: 1.5px solid #D6D6D6; display: grid; place-items: center; font-size: 14px; color: #666666; }
+      .rate div.on { background: #DC4C3E; border-color: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+      .tag { height: 30px; padding: 0 12px; border-radius: 15px; background: #F2EFED; display: inline-flex; align-items: center; font-size: 13px; }
+      .tag.on { background: #FDEDEB; color: #DC4C3E; box-shadow: inset 0 0 0 1px #F3B9B2; font-weight: 600; }
+      .tag.sm { height: 22px; padding: 0 8px; font-size: 11px; border-radius: 11px; }
+      .task { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 5px 0; }
+      .task .ck { width: 16px; height: 16px; border-radius: 8px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .task .ck svg { width: 10px; height: 10px; stroke-width: 3; }
+      .task .ck.open { background: none; border: 1.5px solid #B0B0B0; }
+      .task .pj { margin-left: auto; font-size: 12px; color: #8A8A8A; }
+      .ev { display: flex; gap: 10px; font-size: 14px; padding: 5px 0; }
+      .ev .tm { width: 92px; color: #666666; font-size: 13px; }
+      .ev .bar { width: 3px; border-radius: 2px; background: #246FE0; }
+      .li { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; padding: 5px 0; line-height: 1.5; }
+      .li::before { content: ""; width: 5px; height: 5px; border-radius: 3px; background: #8A8A8A; margin-top: 9px; flex-shrink: 0; }
+      .add { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #8A8A8A; padding: 5px 0; }
+      .add svg { width: 14px; height: 14px; color: #DC4C3E; }
+      .txt { border: 1px solid #E6E6E6; border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.6; min-height: 44px; }
+      .txt.empty { color: #B0B0B0; }
+      .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #F2F2F2; }
+      .kv span:first-child { color: #666666; }
+      .kv b { font-weight: 600; }
+      .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 12px; }
+      .cal .wd { color: #8A8A8A; font-size: 11px; padding: 4px 0; }
+      .cal .d { height: 36px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; gap: 3px; }
+      .cal .d i { width: 6px; height: 6px; border-radius: 3px; background: transparent; }
+      .cal .d i.r1 { background: #F6C9C4; } .cal .d i.r2 { background: #EFA59C; } .cal .d i.r3 { background: #E8857A; } .cal .d i.r4 { background: #E06657; } .cal .d i.r5 { background: #DC4C3E; }
+      .cal .d.sel { background: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .cal .d.sel i { background: #FFFFFF; }
+      .cal .d.fut { color: #C8C8C8; }
+      .note { font-size: 12px; color: #8A8A8A; }
+      .ricon { width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; color: #666666; }
+      .ricon svg { width: 18px; height: 18px; }
+      .drow { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #EEEEEE; }
+      .drow .dt { width: 104px; font-size: 14px; font-weight: 600; }
+      .drow .dt small { display: block; font-size: 11px; color: #8A8A8A; font-weight: 400; }
+      .drow .sc { width: 26px; height: 26px; border-radius: 13px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+      .drow .sc.lo { background: #EFA59C; }
+      .drow .sc.none { background: #EEEEEE; color: #A0A0A0; }
+      .drow .body { flex: 1; min-width: 0; }
+      .drow .body .first { font-size: 13px; color: #444444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+      .drow .cnt { font-size: 12px; color: #8A8A8A; white-space: nowrap; }
+      .irow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; font-size: 14px; }
+      .irow .d { margin-left: auto; font-size: 12px; color: #8A8A8A; white-space: nowrap; }
+      .ih { font-size: 13px; color: #8A8A8A; font-weight: 600; margin: 18px 0 2px; }
+      .filter { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #666666; }
+      .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; background: #FFFFFF; }
+      .side { position: absolute; left: 0; top: 0; bottom: 0; width: 280px; background: #FCFAF8; padding: 52px 12px; }
+      .side .acc { display: flex; align-items: center; gap: 8px; height: 36px; font-size: 14px; font-weight: 600; }
+      .side .item { height: 34px; display: flex; align-items: center; padding: 0 8px; font-size: 14px; border-radius: 6px; }
+      .side .item.on { background: #FDEDEB; color: #DC4C3E; }
+      .main { position: absolute; left: 280px; top: 0; right: 0; bottom: 0; padding: 32px 48px; overflow: hidden; }
+      .head { display: flex; align-items: center; gap: 16px; }
+      .head h1 { margin: 0; font-size: 22px; font-weight: 700; }
+      .head .acts { margin-left: auto; display: flex; gap: 4px; }
+      .head .acts .ricon.on { background: #F2EFED; color: #202020; }
+      .cols { display: flex; gap: 40px; margin-top: 8px; }
+      .left { width: 680px; }
+      .left .two { display: flex; gap: 32px; }
+      .left .two > div { flex: 1; min-width: 0; }
+      .right { width: 324px; padding-top: 12px; }
+      .card { border: 1px solid #EEEEEE; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="D-21b 日報の一覧 (日付ごと)" class="frame">
+      <div class="side"><div class="acc">PowerToDo</div><div class="item">生産性</div><div class="item on">日報</div><div class="item">分析</div><div class="item">受信トレイ</div><div class="item">今日</div><div class="item">近日</div><div class="item">フィルターとラベル</div></div>
+      <div class="main">
+        <div class="head"><span class="ricon"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg></span><h1>日報の一覧</h1></div>
+        <div style="display:flex;align-items:center;gap:24px;margin-top:18px"><div class="seg" style="width:240px"><div class="on">日付ごと</div><div class="">項目ごと</div></div><div class="filter">タグ: <span class="tag sm">すべてのタグ ▾</span></div></div>
+        <div style="width:760px;margin-top:10px"><div class="drow"><div class="dt">12月21日<small>月曜日</small></div><span class="sc">4</span><div class="body"><div class="tags" style="gap:4px"><span class="tag sm">集中できた</span><span class="tag sm">会議が多い</span></div><div class="first">打ち合わせの前に資料を 1 枚にまとめると、話が早く終わる。</div></div><span class="cnt">作業メモ 2・相談 1・懸念 1</span></div><div class="drow"><div class="dt">12月18日<small>金曜日</small></div><span class="sc">5</span><div class="body"><div class="tags" style="gap:4px"><span class="tag sm">集中できた</span></div><div class="first">検査の段取りは前の日に決めておくと、朝から迷わない。</div></div><span class="cnt">作業メモ 3</span></div><div class="drow"><div class="dt">12月17日<small>木曜日</small></div><span class="sc">4</span><div class="body"><div class="tags" style="gap:4px"><span class="tag sm">外出・移動</span></div><div class="first">移動中に返信を片付けると、夕方が空く。</div></div><span class="cnt">作業メモ 1・相談 1</span></div><div class="drow"><div class="dt">12月16日<small>水曜日</small></div><span class="sc lo">3</span><div class="body"><div class="tags" style="gap:4px"><span class="tag sm">割り込みが多い</span><span class="tag sm">疲れた</span></div><div class="first">割り込みの多い日は、午前に 1 つだけ大きな作業を置く。</div></div><span class="cnt">懸念 2</span></div><div class="drow"><div class="dt">12月15日<small>火曜日</small></div><span class="sc">4</span><div class="body"><div class="tags" style="gap:4px"></div><div class="first" style="color:#B0B0B0">わかったことは無し</div></div><span class="cnt">作業メモ 2</span></div><div class="drow"><div class="dt">12月14日<small>月曜日</small></div><span class="sc lo">2</span><div class="body"><div class="tags" style="gap:4px"><span class="tag sm">体調が悪い</span></div><div class="first">無理に詰めず、翌日に回した方が早かった。</div></div><span class="cnt"></span></div></div>
+      </div>
+    </div>
+  </body>
+</html>

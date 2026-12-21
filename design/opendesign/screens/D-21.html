@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>D-21 日報</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      .lbl { font-size: 13px; color: #8A8A8A; font-weight: 600; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+      .lbl .auto { font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; font-weight: 400; }
+      .blk { padding: 12px 0; border-bottom: 1px solid #EEEEEE; }
+      .rate { display: flex; gap: 10px; }
+      .rate div { width: 36px; height: 36px; border-radius: 18px; border: 1.5px solid #D6D6D6; display: grid; place-items: center; font-size: 14px; color: #666666; }
+      .rate div.on { background: #DC4C3E; border-color: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+      .tag { height: 30px; padding: 0 12px; border-radius: 15px; background: #F2EFED; display: inline-flex; align-items: center; font-size: 13px; }
+      .tag.on { background: #FDEDEB; color: #DC4C3E; box-shadow: inset 0 0 0 1px #F3B9B2; font-weight: 600; }
+      .tag.sm { height: 22px; padding: 0 8px; font-size: 11px; border-radius: 11px; }
+      .task { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 5px 0; }
+      .task .ck { width: 16px; height: 16px; border-radius: 8px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .task .ck svg { width: 10px; height: 10px; stroke-width: 3; }
+      .task .ck.open { background: none; border: 1.5px solid #B0B0B0; }
+      .task .pj { margin-left: auto; font-size: 12px; color: #8A8A8A; }
+      .ev { display: flex; gap: 10px; font-size: 14px; padding: 5px 0; }
+      .ev .tm { width: 92px; color: #666666; font-size: 13px; }
+      .ev .bar { width: 3px; border-radius: 2px; background: #246FE0; }
+      .li { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; padding: 5px 0; line-height: 1.5; }
+      .li::before { content: ""; width: 5px; height: 5px; border-radius: 3px; background: #8A8A8A; margin-top: 9px; flex-shrink: 0; }
+      .add { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #8A8A8A; padding: 5px 0; }
+      .add svg { width: 14px; height: 14px; color: #DC4C3E; }
+      .txt { border: 1px solid #E6E6E6; border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.6; min-height: 44px; }
+      .txt.empty { color: #B0B0B0; }
+      .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #F2F2F2; }
+      .kv span:first-child { color: #666666; }
+      .kv b { font-weight: 600; }
+      .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: 12px; }
+      .cal .wd { color: #8A8A8A; font-size: 11px; padding: 4px 0; }
+      .cal .d { height: 36px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; gap: 3px; }
+      .cal .d i { width: 6px; height: 6px; border-radius: 3px; background: transparent; }
+      .cal .d i.r1 { background: #F6C9C4; } .cal .d i.r2 { background: #EFA59C; } .cal .d i.r3 { background: #E8857A; } .cal .d i.r4 { background: #E06657; } .cal .d i.r5 { background: #DC4C3E; }
+      .cal .d.sel { background: #DC4C3E; color: #FFFFFF; font-weight: 700; }
+      .cal .d.sel i { background: #FFFFFF; }
+      .cal .d.fut { color: #C8C8C8; }
+      .note { font-size: 12px; color: #8A8A8A; }
+      .ricon { width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; color: #666666; }
+      .ricon svg { width: 18px; height: 18px; }
+      .drow { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid #EEEEEE; }
+      .drow .dt { width: 104px; font-size: 14px; font-weight: 600; }
+      .drow .dt small { display: block; font-size: 11px; color: #8A8A8A; font-weight: 400; }
+      .drow .sc { width: 26px; height: 26px; border-radius: 13px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+      .drow .sc.lo { background: #EFA59C; }
+      .drow .sc.none { background: #EEEEEE; color: #A0A0A0; }
+      .drow .body { flex: 1; min-width: 0; }
+      .drow .body .first { font-size: 13px; color: #444444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
+      .drow .cnt { font-size: 12px; color: #8A8A8A; white-space: nowrap; }
+      .irow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; font-size: 14px; }
+      .irow .d { margin-left: auto; font-size: 12px; color: #8A8A8A; white-space: nowrap; }
+      .ih { font-size: 13px; color: #8A8A8A; font-weight: 600; margin: 18px 0 2px; }
+      .filter { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #666666; }
+      .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; background: #FFFFFF; }
+      .side { position: absolute; left: 0; top: 0; bottom: 0; width: 280px; background: #FCFAF8; padding: 52px 12px; }
+      .side .acc { display: flex; align-items: center; gap: 8px; height: 36px; font-size: 14px; font-weight: 600; }
+      .side .item { height: 34px; display: flex; align-items: center; padding: 0 8px; font-size: 14px; border-radius: 6px; }
+      .side .item.on { background: #FDEDEB; color: #DC4C3E; }
+      .main { position: absolute; left: 280px; top: 0; right: 0; bottom: 0; padding: 32px 48px; overflow: hidden; }
+      .head { display: flex; align-items: center; gap: 16px; }
+      .head h1 { margin: 0; font-size: 22px; font-weight: 700; }
+      .head .acts { margin-left: auto; display: flex; gap: 4px; }
+      .head .acts .ricon.on { background: #F2EFED; color: #202020; }
+      .cols { display: flex; gap: 40px; margin-top: 8px; }
+      .left { width: 680px; }
+      .left .two { display: flex; gap: 32px; }
+      .left .two > div { flex: 1; min-width: 0; }
+      .right { width: 324px; padding-top: 12px; }
+      .card { border: 1px solid #EEEEEE; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="D-21 日報" class="frame">
+      <div class="side"><div class="acc">PowerToDo</div><div class="item">生産性</div><div class="item on">日報</div><div class="item">分析</div><div class="item">受信トレイ</div><div class="item">今日</div><div class="item">近日</div><div class="item">フィルターとラベル</div></div>
+      <div class="main">
+        <div class="head"><div class="range"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg><h1>12月21日 (月)</h1><span class="muted"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span></div><div class="acts"><span class="ricon"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></svg></span><span class="ricon"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg></span></div></div>
+        <div class="cols"><div class="left"><div class="two"><div><div class="blk"><div class="lbl">今日の評価</div><div class="rate"><div class="">1</div><div class="">2</div><div class="">3</div><div class="on">4</div><div class="">5</div></div></div><div class="blk"><div class="lbl">やったこと<span class="auto">自動</span></div><div class="task"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></span>見積書を送る<span class="pj">仕事</span></div><div class="task"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></span>週報を書く<span class="pj">仕事</span></div><div class="task"><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></span>洗剤の詰め替えを買う<span class="pj">買い物</span></div></div><div class="blk"><div class="lbl">今日の予定<span class="auto">自動</span></div><div class="ev"><span class="tm">10:00 - 11:00</span><span class="bar"></span>定例ミーティング</div><div class="ev"><span class="tm">15:00 - 16:00</span><span class="bar"></span>取引先と打ち合わせ</div></div><div class="blk"><div class="lbl">わかったこと</div><div class="txt">打ち合わせの前に資料を 1 枚にまとめると、話が早く終わる。</div></div></div><div><div class="blk"><div class="lbl">タグ</div><div class="tags"><span class="tag on">集中できた</span><span class="tag">割り込みが多い</span><span class="tag">疲れた</span><span class="tag">体調が悪い</span><span class="tag">外出・移動</span><span class="tag on">会議が多い</span></div></div><div class="blk"><div class="lbl">作業メモ</div><div class="li">電話で見積もりの相談 (30 分)</div><div class="li">新しい検査の手順を調べた</div><div class="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>作業メモを追加</div></div><div class="blk"><div class="lbl">相談したいこと</div><div class="li">見積もりの値引きをどこまで認めるか</div><div class="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>相談したいことを追加</div></div><div class="blk"><div class="lbl">懸念点</div><div class="li">納品の日が近く、検査が間に合わないかもしれない</div><div class="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>懸念点を追加</div></div><div class="blk"><div class="lbl">明日<span class="auto">自動</span></div><div class="task"><span class="ck open"></span>検査の手順書を直す<span class="pj">仕事</span></div><div class="ev"><span class="tm">13:00 - 14:00</span><span class="bar"></span>設計レビュー</div><div class="lbl" style="margin-top:10px">明日へのメモ</div><div class="txt">見積もりの値引きの幅を、明日の朝に部長と決める。</div></div></div></div></div><div class="right"><div class="card"><div class="range" style="justify-content:center;margin-bottom:6px"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg><span>2026年12月</span><span class="muted"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span></div><div class="cal"><div class="wd">日</div><div class="wd">月</div><div class="wd">火</div><div class="wd">水</div><div class="wd">木</div><div class="wd">金</div><div class="wd">土</div><div></div><div class="d">1<i class="r4"></i></div><div class="d">2<i class="r3"></i></div><div class="d">3<i class="r5"></i></div><div class="d">4<i class="r2"></i></div><div class="d">5<i class=""></i></div><div class="d">6<i class=""></i></div><div class="d">7<i class="r4"></i></div><div class="d">8<i class="r3"></i></div><div class="d">9<i class="r4"></i></div><div class="d">10<i class="r5"></i></div><div class="d">11<i class="r3"></i></div><div class="d">12<i class=""></i></div><div class="d">13<i class=""></i></div><div class="d">14<i class="r2"></i></div><div class="d">15<i class="r4"></i></div><div class="d">16<i class="r3"></i></div><div class="d">17<i class="r4"></i></div><div class="d">18<i class="r5"></i></div><div class="d">19<i class=""></i></div><div class="d">20<i class=""></i></div><div class="d sel">21<i class="r4"></i></div><div class="d fut">22<i class=""></i></div><div class="d fut">23<i class=""></i></div><div class="d fut">24<i class=""></i></div><div class="d fut">25<i class=""></i></div><div class="d fut">26<i class=""></i></div><div class="d fut">27<i class=""></i></div><div class="d fut">28<i class=""></i></div><div class="d fut">29<i class=""></i></div><div class="d fut">30<i class=""></i></div><div class="d fut">31<i class=""></i></div></div><div class="note" style="margin-top:8px">点の濃さは評価 (書いた日だけ)</div></div><div class="card"><div class="lbl">ヘルスケアと点数<span class="auto">自動</span></div><div class="kv"><span>カルマの点</span><b>+18</b></div><div class="kv"><span>睡眠</span><b>6 時間 40 分 (0:35 - 7:15)</b></div><div class="kv"><span>歩数</span><b>6,200 歩</b></div><div class="kv"><span>アクティブエネルギー</span><b>310 kcal</b></div><div class="note" style="margin-top:8px">ヘルスケアは iPhone の値</div></div></div></div>
+      </div>
+    </div>
+  </body>
+</html>
