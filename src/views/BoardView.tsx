@@ -1,5 +1,7 @@
 import type React from "react";
+import { useState } from "react";
 import type { Task } from "../types/model";
+import { InlineEdit } from "./InlineEdit";
 
 /** One board column (spec ⑤ §4): 未分類, a section, or 完了. `live`: it takes drops and its cards can be dragged. */
 export type BoardColumn = {
@@ -23,6 +25,8 @@ export type BoardViewProps = {
   renderAdd: (section: string | null) => React.ReactNode;
   /** After the last column, e.g. 「セクションを追加」. */
   trailing?: React.ReactNode;
+  /** Double-clicking a section column's title renames the section in place, like the list's section header. */
+  onRenameSection?: (oldName: string, newName: string) => void;
 };
 
 export const COLUMN_WIDTH = 272;
@@ -41,7 +45,8 @@ const cardStyle: React.CSSProperties = {
  * the pointer picks the column; the cards and the add row carry the same `data-*` as the list rows (spec ③ §8).
  * AppShell's `fullWidth` holds it; it scrolls sideways when the columns are wider than the screen.
  */
-export function BoardView({ columns, sorted, renderCard, renderAdd, trailing }: BoardViewProps) {
+export function BoardView({ columns, sorted, renderCard, renderAdd, trailing, onRenameSection }: BoardViewProps) {
+  const [editing, setEditing] = useState<string | null>(null);
   const card = (t: Task, col: BoardColumn) => {
     const body = <div style={cardStyle}>{renderCard(t, col)}</div>;
     // No drop row of its own (a sorted column's cards share one), but the drag ghost is measured from it.
@@ -72,8 +77,32 @@ export function BoardView({ columns, sorted, renderCard, renderAdd, trailing }: 
         return (
           <section key={col.key} aria-label={col.title} style={{ flex: `0 0 ${COLUMN_WIDTH}px`, width: COLUMN_WIDTH, display: "flex", flexDirection: "column" }}>
             <div style={{ boxSizing: "border-box", display: "flex", alignItems: "center", gap: "var(--space-2)", padding: "var(--space-1)", marginBottom: "var(--space-2)" }}>
-              <span style={{ fontSize: 14, lineHeight: "20px", fontWeight: 700, color: "var(--color-text-primary)" }}>{col.title}</span>
-              <span style={{ flex: 1, fontSize: 12, lineHeight: "17px", color: "var(--color-text-muted)" }}>{col.count}</span>
+              {(() => {
+                const name = col.section;
+                const titleStyle: React.CSSProperties = { fontSize: 14, lineHeight: "20px", fontWeight: 700, color: "var(--color-text-primary)" };
+                if (name === null || !col.live || !onRenameSection) return <span style={titleStyle}>{col.title}</span>;
+                if (editing === name)
+                  return (
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <InlineEdit
+                        value={name}
+                        ariaLabel="セクション名"
+                        style={{ fontWeight: 700 }}
+                        onCommit={(v) => {
+                          setEditing(null);
+                          if (v !== name) onRenameSection(name, v);
+                        }}
+                        onCancel={() => setEditing(null)}
+                      />
+                    </div>
+                  );
+                return (
+                  <span onDoubleClick={() => setEditing(name)} title="ダブルクリックで名前を変更" style={titleStyle}>
+                    {col.title}
+                  </span>
+                );
+              })()}
+              {editing !== col.section || col.section === null ? <span style={{ flex: 1, fontSize: 12, lineHeight: "17px", color: "var(--color-text-muted)" }}>{col.count}</span> : null}
             </div>
             {col.live ? (
               <div data-drop-list="project" data-level0="0" {...(sorted ? { "data-sorted": "" } : {})}>
