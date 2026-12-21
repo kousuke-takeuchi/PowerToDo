@@ -63,20 +63,42 @@ export function ratings(days: JournalDay[]): Record<string, number> {
   return out;
 }
 
-/** Edits waiting for the 1 s autosave; later edits of a field replace earlier ones. */
+/**
+ * Edits waiting for the autosave, kept per date so an edit is only ever saved to the day it was
+ * typed on. A taken patch stays "in flight" until `done` (saved) or `fail` (put back), so a
+ * reload during a save can still show the newest text.
+ */
 export class PatchQueue {
-  private pending: JournalPatch = {};
-  add(p: JournalPatch): void {
-    this.pending = { ...this.pending, ...p };
+  private pending = new Map<string, JournalPatch>();
+  private inFlight = new Map<string, JournalPatch>();
+
+  add(date: string, p: JournalPatch): void {
+    this.pending.set(date, { ...this.pending.get(date), ...p });
   }
-  /** The queued patch without clearing it ({} when nothing is waiting). */
-  peek(): JournalPatch {
-    return this.pending;
+
+  /** The oldest waiting date's patch; call `done` or `fail` for that date afterwards. */
+  take(): { date: string; patch: JournalPatch } | null {
+    for (const [date, patch] of this.pending) {
+      this.pending.delete(date);
+      this.inFlight.set(date, patch);
+      return { date, patch };
+    }
+    return null;
   }
-  takePending(): JournalPatch | null {
-    if (Object.keys(this.pending).length === 0) return null;
-    const p = this.pending;
-    this.pending = {};
-    return p;
+
+  done(date: string): void {
+    this.inFlight.delete(date);
+  }
+
+  /** The save failed: queue the patch again under its date, under any newer edits. */
+  fail(date: string): void {
+    const sent = this.inFlight.get(date);
+    this.inFlight.delete(date);
+    if (sent) this.pending.set(date, { ...sent, ...this.pending.get(date) });
+  }
+
+  /** What is not yet saved for `date` (in flight, then waiting on top). */
+  peek(date: string): JournalPatch {
+    return { ...this.inFlight.get(date), ...this.pending.get(date) };
   }
 }

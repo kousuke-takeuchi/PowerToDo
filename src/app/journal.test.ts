@@ -55,19 +55,57 @@ test("ratings maps written dates to their rating", () => {
   assert.deepEqual(ratings([day("2026-12-21", { rating: 4 }), day("2026-12-20", { learned: "x" })]), { "2026-12-21": 4 });
 });
 
-test("takePending returns and clears the queued patch", () => {
+test("take returns the oldest date's patch and clears it", () => {
   const q = new PatchQueue();
-  q.add({ learned: "a" });
-  q.add({ rating: 3 });
-  q.add({ learned: "ab" });
-  assert.deepEqual(q.takePending(), { learned: "ab", rating: 3 });
-  assert.equal(q.takePending(), null);
+  q.add("2026-12-20", { learned: "a" });
+  q.add("2026-12-21", { rating: 1 });
+  q.add("2026-12-20", { rating: 3 });
+  q.add("2026-12-20", { learned: "ab" });
+  assert.deepEqual(q.take(), { date: "2026-12-20", patch: { learned: "ab", rating: 3 } });
+  q.done("2026-12-20");
+  assert.deepEqual(q.take(), { date: "2026-12-21", patch: { rating: 1 } });
+  q.done("2026-12-21");
+  assert.equal(q.take(), null);
 });
 
-test("peek returns the queued patch without clearing it", () => {
+test("a failed save keeps the patch under its own date", () => {
   const q = new PatchQueue();
-  assert.deepEqual(q.peek(), {});
-  q.add({ learned: "a" });
-  assert.deepEqual(q.peek(), { learned: "a" });
-  assert.deepEqual(q.takePending(), { learned: "a" });
+  q.add("2026-12-20", { learned: "a" });
+  q.take();
+  q.fail("2026-12-20");
+  assert.deepEqual(q.peek("2026-12-21"), {});
+  assert.deepEqual(q.take(), { date: "2026-12-20", patch: { learned: "a" } });
+});
+
+test("a failed save does not overwrite newer edits", () => {
+  const q = new PatchQueue();
+  q.add("d", { learned: "a", rating: 2 });
+  q.take();
+  q.add("d", { learned: "ab" });
+  q.fail("d");
+  assert.deepEqual(q.take(), { date: "d", patch: { learned: "ab", rating: 2 } });
+});
+
+test("peek does not include another date's patch", () => {
+  const q = new PatchQueue();
+  q.add("2026-12-20", { learned: "a" });
+  assert.deepEqual(q.peek("2026-12-21"), {});
+  assert.deepEqual(q.peek("2026-12-20"), { learned: "a" });
+});
+
+test("peek includes the in-flight patch until it is acknowledged", () => {
+  const q = new PatchQueue();
+  q.add("d", { learned: "a" });
+  q.take();
+  assert.deepEqual(q.peek("d"), { learned: "a" });
+  q.done("d");
+  assert.deepEqual(q.peek("d"), {});
+});
+
+test("later edits to a field override the in-flight value", () => {
+  const q = new PatchQueue();
+  q.add("d", { learned: "a", rating: 2 });
+  q.take();
+  q.add("d", { learned: "ab" });
+  assert.deepEqual(q.peek("d"), { learned: "ab", rating: 2 });
 });

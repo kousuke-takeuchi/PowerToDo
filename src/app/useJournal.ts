@@ -22,6 +22,11 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
   const [autoFailed, setAutoFailed] = useState(false);
   const [health, setHealth] = useState<HealthDay | null>(null);
   const queue = useRef(new PatchQueue());
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
   const timer = useRef<number | undefined>(undefined);
   const dateRef = useRef(date);
   dateRef.current = date;
@@ -32,11 +37,12 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
       const all = await api.journalDays();
       setDays(all);
       // keep text typed since the last autosave on top of the server copy
-      setDay(applyPatch(all.find((d) => d.date === dateRef.current) ?? emptyDay(dateRef.current), queue.current.peek()));
+      const d = dateRef.current;
+      setDay(applyPatch(all.find((x) => x.date === d) ?? emptyDay(d), queue.current.peek(d)));
     } catch (e) {
-      onError(e);
+      onErrorRef.current(e);
     }
-  }, [onError]);
+  }, []);
 
   const loadAuto = useCallback(async (d: string) => {
     try {
@@ -52,25 +58,32 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
     }
   }, []);
 
-  /** Saves the queued edits now (date change, leaving a field, closing). */
-  const flush = useCallback(async () => {
+  /** Saves the queued edits now (date change, leaving a field, closing). Saves never overlap. */
+  const flush = useCallback((): Promise<void> => {
     window.clearTimeout(timer.current);
-    const p = queue.current.takePending();
-    if (!p) return;
-    const d = dateRef.current;
-    try {
-      const saved = await api.journalSave(d, p);
-      setDays((all) => [...all.filter((x) => x.date !== d), saved]);
-    } catch (e) {
-      queue.current.add(p); // keep the edit; the next save tries again
-      onError(e);
-    }
-  }, [onError]);
+    const run = chain.current.then(async () => {
+      for (;;) {
+        const job = queue.current.take();
+        if (!job) return;
+        try {
+          const saved = await api.journalSave(job.date, job.patch);
+          queue.current.done(job.date);
+          setDays((all) => [...all.filter((x) => x.date !== job.date), saved]);
+        } catch (e) {
+          queue.current.fail(job.date); // keep the edit under its own date; the next save tries again
+          onErrorRef.current(e);
+          return;
+        }
+      }
+    });
+    chain.current = run;
+    return run;
+  }, []);
 
   const save = useCallback(
     (p: JournalPatch) => {
       setDay((d) => applyPatch(d, p));
-      queue.current.add(p);
+      queue.current.add(dateRef.current, p);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void flush(), SAVE_MS);
     },
@@ -79,15 +92,16 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
 
   const setDate = useCallback(
     (d: string) => {
+      if (d > today) return; // future dates cannot be opened
       void flush().then(() => {
         setDateRaw(d);
       });
     },
-    [flush],
+    [flush, today],
   );
 
   useEffect(() => {
-    setDay(days.find((d) => d.date === date) ?? emptyDay(date));
+    setDay(applyPatch(days.find((d) => d.date === date) ?? emptyDay(date), queue.current.peek(date)));
     void loadAuto(date);
     // days is read only to seed the page when the date changes
   }, [date, loadAuto]);
@@ -96,6 +110,11 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
   useEffect(() => onActivityChanged(() => void loadAuto(dateRef.current)), [loadAuto]);
   useEffect(() => onMetricsChanged(() => void loadAuto(dateRef.current)), [loadAuto]);
   useEffect(() => () => void flush(), [flush]); // closing the page saves what is waiting
+  useEffect(() => {
+    const onHide = () => void flush();
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, [flush]);
 
   return {
     date,
