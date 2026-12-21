@@ -165,7 +165,7 @@ pub async fn run(config: Config) -> Result<(), String> {
     let had_xlsx = has_sync_target(&config.data_dir);
     let mut project_store = ProjectStore::open(Paths::new(config.data_dir.clone()), now, true)
         .map_err(|e| format!("データフォルダを開けません: {e}"))?;
-    project_store.set_activity_device(Some("mcp".into()));
+    project_store.set_activity_device(Some(crate::service::MCP_DEVICE.into()));
     if let Err(e) = project_store.import_activity_once() {
         eprintln!("activity import failed: {e}");
     }
