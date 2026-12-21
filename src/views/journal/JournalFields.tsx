@@ -3,7 +3,7 @@ import type React from "react";
 import { Check, ChevronLeft, ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import { dayValue, formatItem, formatWindow } from "../../app/analysis";
 import { eventTimeLabel, type ShownEvent } from "../../app/calendarEvents";
-import { JOURNAL_TAGS, moveItem, monthGrid, monthOf, orderTags, rowsAfterReload, shiftMonth, sleepWindowOf, tidyList, toggleTag, WEEKDAYS } from "../../app/journal";
+import { JOURNAL_TAGS, moveItem, monthGrid, monthOf, orderTags, rowsAfterReload, sameItems, shiftMonth, sleepWindowOf, tidyList, toggleTag, WEEKDAYS } from "../../app/journal";
 import type { HealthDay, JournalDoneItem } from "../../types/model";
 
 // Shared by the desktop page (D-21) and the iPhone page (M-25): the look follows D-21.html / M-25.html.
@@ -148,7 +148,12 @@ export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: 
     };
   }, [menu]);
 
-  const commit = (next: string[]) => onChange(tidyList(next));
+  // An added empty row (or one that tidies to the same items) is not a change: saving it would stamp
+  // `[]` on an empty list and beat another device's list that has not synced yet.
+  const commit = (next: string[]) => {
+    const tidy = tidyList(next);
+    if (!sameItems(tidy, items)) onChange(tidy);
+  };
   const edit = (i: number, v: string) => {
     const next = rows.map((x, k) => (k === i ? v : x));
     setRows(next);

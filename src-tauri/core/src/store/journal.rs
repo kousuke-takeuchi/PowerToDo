@@ -272,7 +272,9 @@ pub fn write_journal(
     let entry = days.entry(date).or_insert_with(|| (Map::new(), Fields::new()));
     let mut changed = had_duplicate;
     for (f, v) in &patch.0 {
-        if merged.get(f).is_some_and(|s| &s.value == v) {
+        // A value already shown needs no new stamp; nor does an empty value for a field no device
+        // has written (a stamp would beat another device's value that has not synced yet).
+        if merged.get(f).map_or(Field::is_empty(v), |s| &s.value == v) {
             continue;
         }
         entry.1.insert(*f, Stamped { at: now, device: device.to_string(), value: v.clone() });
@@ -378,6 +380,23 @@ mod tests {
         assert_eq!(x.learned, "早く寝る");
         assert!(x.tags.is_empty());
         assert!(x.is_written());
+    }
+
+    /// 「+ 追加」 on an empty list sends `[]`: with no value on any device there is nothing to
+    /// stamp, and a stamp would beat another device's list that has not synced yet.
+    #[test]
+    fn an_empty_value_for_a_field_never_written_is_not_stamped() {
+        let (_g, p) = paths();
+        let changed = write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"notes": [], "learned": ""})), t("2026-12-21T22:00:00+09:00")).unwrap();
+        assert!(!changed);
+        assert!(!file_of(&p, "mac-1").exists());
+        // The other device's list (written earlier, synced later) is not beaten.
+        write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"rating": 3, "notes": []})), t("2026-12-21T22:00:00+09:00")).unwrap();
+        write_journal(&p, "iphone-1", d("2026-12-21"), &patch(json!({"notes": ["見積もり"]})), t("2026-12-21T21:00:00+09:00")).unwrap();
+        assert_eq!(day(&p, "2026-12-21").notes, ["見積もり"]);
+        // Emptying a list that has a value is still a change.
+        write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"notes": []})), t("2026-12-21T23:00:00+09:00")).unwrap();
+        assert!(day(&p, "2026-12-21").notes.is_empty());
     }
 
     #[test]

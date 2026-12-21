@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rowsAfterReload, textAfterReload, dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
+import { rowsAfterReload, sameItems, textAfterReload, dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
 
 const day = (date: string, over: Partial<ReturnType<typeof emptyDay>> = {}) => ({ ...emptyDay(date), ...over });
 
@@ -161,4 +161,11 @@ test("textAfterReload keeps typed spaces and line breaks the server trimmed", ()
   assert.equal(textAfterReload("\n", ""), "\n");
   assert.equal(textAfterReload("a\n", "a\nb"), "a\nb"); // another device changed it
   assert.equal(textAfterReload("a", ""), "");
+});
+
+test("sameItems: an added empty row is no change to save", () => {
+  assert.equal(sameItems(tidyList([""]), []), true); // 「+ 追加」 on an empty list
+  assert.equal(sameItems(tidyList(["a", ""]), ["a"]), true);
+  assert.equal(sameItems(["a"], ["a", "b"]), false);
+  assert.equal(sameItems(["b", "a"], ["a", "b"]), false);
 });

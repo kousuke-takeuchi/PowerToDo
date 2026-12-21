@@ -37,8 +37,12 @@ export function tidyList(items: string[]): string[] {
  * same items (typed text and a new empty row survive), the items when they really changed.
  */
 export function rowsAfterReload(rows: string[], items: string[]): string[] {
-  const tidy = tidyList(rows);
-  return tidy.length === items.length && tidy.every((t, i) => t === items[i]) ? rows : items;
+  return sameItems(tidyList(rows), items) ? rows : items;
+}
+
+/** Whether two lists hold the same items in the same order. */
+export function sameItems(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((t, i) => t === b[i]);
 }
 
 /**
