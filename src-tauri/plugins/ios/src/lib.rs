@@ -36,6 +36,18 @@ pub struct BadgeAt {
     pub count: u32,
 }
 
+/// Whether HealthKit would show the permission sheet (`getRequestStatusForAuthorization`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HealthStatus {
+    /// No HealthKit on this device (iPad without Health, or not iOS).
+    Unavailable,
+    /// Not asked yet (or a type was added since).
+    ShouldRequest,
+    /// Asked before. Whether reading is allowed is never told; denied types read as empty.
+    Unnecessary,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// The user closed the login sheet.
@@ -90,6 +102,16 @@ mod tests {
             status: status.into(),
             interfaces: interfaces.iter().map(|s| s.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn health_status_reads_the_swift_names() {
+        let s: HealthStatus = serde_json::from_str(r#""shouldRequest""#).unwrap();
+        assert_eq!(s, HealthStatus::ShouldRequest);
+        let s: HealthStatus = serde_json::from_str(r#""unnecessary""#).unwrap();
+        assert_eq!(s, HealthStatus::Unnecessary);
+        let s: HealthStatus = serde_json::from_str(r#""unavailable""#).unwrap();
+        assert_eq!(s, HealthStatus::Unavailable);
     }
 
     #[test]

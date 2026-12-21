@@ -445,14 +445,14 @@ async fn token_flow_tools_and_refresh_rotation() {
         json!({"error": "invalid_grant"})
     );
 
-    // The access token opens /mcp: 12 tools.
+    // The access token opens /mcp: 16 tools.
     let v: Value = s
         .mcp(Some(&access), "tools/list")
         .await
         .json()
         .await
         .unwrap();
-    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 16);
 
     // Refresh rotates: the old access token stops working.
     let res = s
@@ -567,7 +567,7 @@ async fn without_a_public_url_only_loopback_hosts_and_no_oauth() {
     let res = s.mcp(None, "tools/list").await;
     assert_eq!(res.status(), 200);
     let v: Value = res.json().await.unwrap();
-    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 16);
     let res = s
         .req(Method::GET, "/.well-known/oauth-authorization-server")
         .send()

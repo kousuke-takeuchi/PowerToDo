@@ -826,6 +826,7 @@ export function ProjectView({
               renderCard={renderCard}
               renderAdd={addSlotInner}
               trailing={addSectionSlot}
+              onRenameSection={onRenameSection}
             />
           </div>
           <div>{doneToggle}</div>

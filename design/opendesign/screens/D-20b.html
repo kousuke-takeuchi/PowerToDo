@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>D-20b 分析 (ヘルスケアの記録なし)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      svg text { stroke: none; fill: #8A8A8A; font-family: "Noto Sans JP", system-ui, sans-serif; }
+
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      h3 { margin: 0 0 10px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #444444; margin-bottom: 6px; }
+      .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #DC4C3E; margin-right: 5px; vertical-align: -1px; }
+      .legend i.line { height: 3px; border-radius: 2px; background: #246FE0; vertical-align: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: #F2EFED; font-size: 12px; color: #202020; margin-left: auto; }
+      .chip svg { width: 14px; height: 14px; }
+      .eff { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; }
+      .eff .name { width: 132px; font-size: 13px; font-weight: 600; }
+      .eff .name small { display: block; font-weight: 400; color: #8A8A8A; font-size: 11px; }
+      .eff .txt { flex: 1; font-size: 13px; line-height: 1.5; }
+      .eff .txt small { display: block; color: #8A8A8A; font-size: 12px; }
+      .eff .val { font-size: 17px; font-weight: 700; min-width: 58px; text-align: right; }
+      .eff .val.up { color: #058527; }
+      .eff .val.down { color: #DC4C3E; }
+      .eff.none .txt, .eff.none .val { color: #A0A0A0; }
+      .note { font-size: 12px; color: #8A8A8A; margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+      .note svg { width: 14px; height: 14px; margin-top: 2px; }
+      .mark { display: inline-block; font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; vertical-align: 1px; }
+
+      .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; background: #FFFFFF; }
+      .side { position: absolute; left: 0; top: 0; bottom: 0; width: 280px; background: #FCFAF8; padding: 52px 12px; }
+      .side .acc { display: flex; align-items: center; gap: 8px; height: 36px; font-size: 14px; font-weight: 600; }
+      .side .item { height: 34px; display: flex; align-items: center; padding: 0 8px; font-size: 14px; border-radius: 6px; }
+      .side .item.on { background: #FDEDEB; color: #DC4C3E; }
+      .main { position: absolute; left: 280px; top: 0; right: 0; bottom: 0; padding: 40px 48px; overflow: hidden; }
+      .head { display: flex; align-items: center; gap: 16px; }
+      .head h1 { margin: 0; font-size: 22px; font-weight: 700; }
+      .head .btn { margin-left: auto; font-size: 13px; color: #444; padding: 6px 12px; border-radius: 6px; background: #F2EFED; }
+      .tools { display: flex; align-items: center; gap: 24px; margin-top: 18px; }
+      .tools .seg { width: 320px; }
+      .card { border: 1px solid #EEEEEE; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+      .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+      .dlg { position: absolute; left: 520px; top: 120px; width: 400px; background: #FFFFFF; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); overflow: hidden; }
+      .dbar { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid #EEEEEE; }
+      .dbar .title { font-size: 16px; font-weight: 700; }
+      .dbar svg { width: 18px; height: 18px; }
+      .row { display: flex; align-items: center; gap: 12px; height: 46px; border-bottom: 1px solid #EEEEEE; font-size: 14px; padding: 0 16px; }
+      .row .cb { margin-left: auto; width: 18px; height: 18px; border-radius: 4px; background: #DC4C3E; color: #FFFFFF; display: grid; place-items: center; }
+      .row .cb svg { width: 12px; height: 12px; stroke-width: 3; }
+      .row .cb.off { background: #FFFFFF; border: 1.5px solid #B0B0B0; }
+      .row .src { font-size: 12px; color: #8A8A8A; }
+      .empty { text-align: center; color: #666666; font-size: 14px; line-height: 1.8; padding: 28px 0 18px; }
+      .empty b { color: #202020; font-size: 15px; }
+      .empty svg { width: 40px; height: 40px; color: #C8C8C8; margin-bottom: 6px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="D-20b 分析 (ヘルスケアの記録なし)" class="frame">
+      <div class="side">
+        <div class="acc">PowerToDo</div>
+        <div class="item">生産性</div><div class="item">日報</div>
+        <div class="item on">分析</div>
+        <div class="item">受信トレイ</div><div class="item">今日</div><div class="item">近日</div><div class="item">フィルターとラベル</div>
+      </div>
+      <div class="main">
+        <div class="head"><h1>分析</h1><span class="btn">表示する項目</span></div>
+        <div class="tools"><div class="seg"><div>週</div><div class="on">月</div><div>年</div><div>すべて</div></div><div class="range"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg><span>2026年12月</span><span class="muted"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span></div></div>
+        <div style="width:700px;margin-top:22px">
+          <div class="card">
+            <div style="display:flex;align-items:center"><h3 style="margin:0">推移</h3><span class="chip">重ねる: なし <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span></div>
+            <div class="legend" style="margin-top:8px"><span><i></i>生産性の点</span></div>
+            <svg viewBox="0 0 668 170" width="668" height="170" style="display:block"><line x1="28" y1="150.0" x2="638" y2="150.0" stroke="#EEEEEE" stroke-width="1" /><text x="22" y="154.0" font-size="10" text-anchor="end">0</text><line x1="28" y1="102.7" x2="638" y2="102.7" stroke="#EEEEEE" stroke-width="1" /><text x="22" y="106.7" font-size="10" text-anchor="end">10</text><line x1="28" y1="55.3" x2="638" y2="55.3" stroke="#EEEEEE" stroke-width="1" /><text x="22" y="59.3" font-size="10" text-anchor="end">20</text><line x1="28" y1="8.0" x2="638" y2="8.0" stroke="#EEEEEE" stroke-width="1" /><text x="22" y="12.0" font-size="10" text-anchor="end">30</text><rect x="31.7" y="83.7" width="12.2" height="66.3" rx="2" fill="#DC4C3E" stroke="none" /><rect x="51.4" y="45.9" width="12.2" height="104.1" rx="2" fill="#DC4C3E" stroke="none" /><rect x="71.1" y="64.8" width="12.2" height="85.2" rx="2" fill="#DC4C3E" stroke="none" /><rect x="90.8" y="107.4" width="12.2" height="42.6" rx="2" fill="#DC4C3E" stroke="none" /><rect x="110.4" y="150.0" width="12.2" height="0.0" rx="2" fill="#DC4C3E" stroke="none" /><rect x="130.1" y="31.7" width="12.2" height="118.3" rx="2" fill="#DC4C3E" stroke="none" /><rect x="149.8" y="60.1" width="12.2" height="89.9" rx="2" fill="#DC4C3E" stroke="none" /><rect x="169.5" y="50.6" width="12.2" height="99.4" rx="2" fill="#DC4C3E" stroke="none" /><rect x="189.2" y="69.5" width="12.2" height="80.5" rx="2" fill="#DC4C3E" stroke="none" /><rect x="208.8" y="93.2" width="12.2" height="56.8" rx="2" fill="#DC4C3E" stroke="none" /><rect x="228.5" y="50.6" width="12.2" height="99.4" rx="2" fill="#DC4C3E" stroke="none" /><rect x="248.2" y="60.1" width="12.2" height="89.9" rx="2" fill="#DC4C3E" stroke="none" /><rect x="267.9" y="55.3" width="12.2" height="94.7" rx="2" fill="#DC4C3E" stroke="none" /><rect x="287.5" y="97.9" width="12.2" height="52.1" rx="2" fill="#DC4C3E" stroke="none" /><rect x="307.2" y="50.6" width="12.2" height="99.4" rx="2" fill="#B23A2E" stroke="none" /><rect x="326.9" y="112.1" width="12.2" height="37.9" rx="2" fill="#DC4C3E" stroke="none" opacity="0.45" /><line x1="313.3" y1="8" x2="313.3" y2="150" stroke="#B5B5B5" stroke-width="1" stroke-dasharray="3 3" /><text x="37.8" y="166" font-size="10" text-anchor="middle">1</text><text x="116.5" y="166" font-size="10" text-anchor="middle">5</text><text x="214.9" y="166" font-size="10" text-anchor="middle">10</text><text x="313.3" y="166" font-size="10" text-anchor="middle">15</text><text x="411.7" y="166" font-size="10" text-anchor="middle">20</text><text x="510.1" y="166" font-size="10" text-anchor="middle">25</text><text x="608.5" y="166" font-size="10" text-anchor="middle">30</text></svg>
+          </div>
+          <div class="card">
+            <h3>影響 (生産性の点との関係)</h3>
+            <div class="empty"><svg viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></svg><br><b>ヘルスケアの記録がまだありません</b><br>iPhone の PowerToDo で「分析」を開き、ヘルスケアを許可してください。<br>iPhone が読んだ 1 日のまとめが同期されると、ここに出ます。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

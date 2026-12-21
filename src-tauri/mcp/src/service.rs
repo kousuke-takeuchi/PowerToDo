@@ -8,10 +8,15 @@ use powertodo_core::domain::{INBOX, Priority, Task, TaskPatch, recurrence, views
 use powertodo_core::error::{AppError, AppResult};
 use powertodo_core::store::comments::{self, Comment, Line, Op};
 use powertodo_core::store::docs::{self, Doc, DocSummary};
+use powertodo_core::store::journal::{self, JournalDay, JournalPatch};
+use powertodo_core::store::journal_auto::{self, JournalAuto};
+use powertodo_core::store::metrics::{self, HealthDay};
+use powertodo_core::store::paths::Paths;
 use powertodo_core::store::project_store::ProjectStore;
 use powertodo_core::store::quick_add::{QuickAddPlace, quick_add_into};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::host::{locked, save_pass};
 
@@ -128,6 +133,157 @@ pub struct Completed {
 }
 
 const COMMON: &str = "_common";
+
+/// The server's device id: its own `_activity/mcp.jsonl` and `_journal/mcp.jsonl`.
+pub const MCP_DEVICE: &str = "mcp";
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyReport {
+    /// The written fields, merged across every device.
+    pub report: JournalDay,
+    /// Done tasks, karma points and the tasks due the next day.
+    pub auto: JournalAuto,
+    /// The day's health reading, when a phone sent one.
+    pub health: Option<HealthDay>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSummary {
+    pub date: NaiveDate,
+    pub rating: Option<u8>,
+    pub tags: Vec<String>,
+    pub notes: usize,
+    pub consult: usize,
+    pub concerns: usize,
+    pub learned_first_line: String,
+}
+
+impl ReportSummary {
+    fn of(d: JournalDay) -> ReportSummary {
+        ReportSummary {
+            date: d.date,
+            rating: d.rating,
+            notes: d.notes.len(),
+            consult: d.consult.len(),
+            concerns: d.concerns.len(),
+            learned_first_line: d.learned.lines().next().unwrap_or("").to_string(),
+            tags: d.tags,
+        }
+    }
+}
+
+/// Fields to set; `clear` names fields to empty. A field left out stays as it is.
+#[derive(Debug, Clone, Default)]
+pub struct ReportChanges {
+    pub rating: Option<u8>,
+    pub tags: Option<Vec<String>>,
+    pub notes: Option<Vec<String>>,
+    pub consult: Option<Vec<String>>,
+    pub concerns: Option<Vec<String>>,
+    pub learned: Option<String>,
+    pub tomorrow_note: Option<String>,
+    /// Any of "rating", "tags", "notes", "consult", "concerns", "learned", "tomorrow_note".
+    pub clear: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportList {
+    Notes,
+    Consult,
+    Concerns,
+}
+
+impl ReportList {
+    fn key(self) -> &'static str {
+        match self {
+            ReportList::Notes => "notes",
+            ReportList::Consult => "consult",
+            ReportList::Concerns => "concerns",
+        }
+    }
+    fn of(self, d: &JournalDay) -> &Vec<String> {
+        match self {
+            ReportList::Notes => &d.notes,
+            ReportList::Consult => &d.consult,
+            ReportList::Concerns => &d.concerns,
+        }
+    }
+}
+
+/// Parameter name, stored key and the stored empty value of every field.
+const REPORT_FIELDS: [(&str, &str, fn() -> Value); 7] = [
+    ("rating", "rating", || Value::Null),
+    ("tags", "tags", || Value::Array(vec![])),
+    ("notes", "notes", || Value::Array(vec![])),
+    ("consult", "consult", || Value::Array(vec![])),
+    ("concerns", "concerns", || Value::Array(vec![])),
+    ("learned", "learned", || Value::from("")),
+    ("tomorrow_note", "tomorrowNote", || Value::from("")),
+];
+
+impl ReportChanges {
+    /// The stored-key map `JournalPatch::from_json` checks and tidies.
+    fn into_map(self) -> AppResult<Map<String, Value>> {
+        let mut map = Map::new();
+        let mut put = |key: &str, v: Value| {
+            map.insert(key.to_string(), v);
+        };
+        if let Some(r) = self.rating {
+            put("rating", Value::from(r));
+        }
+        if let Some(v) = self.tags {
+            put("tags", Value::from(v));
+        }
+        if let Some(v) = self.notes {
+            put("notes", Value::from(v));
+        }
+        if let Some(v) = self.consult {
+            put("consult", Value::from(v));
+        }
+        if let Some(v) = self.concerns {
+            put("concerns", Value::from(v));
+        }
+        if let Some(v) = self.learned {
+            put("learned", Value::from(v));
+        }
+        if let Some(v) = self.tomorrow_note {
+            put("tomorrowNote", Value::from(v));
+        }
+        for name in &self.clear {
+            let (_, key, empty) = REPORT_FIELDS
+                .iter()
+                .find(|(n, _, _)| n == name)
+                .ok_or_else(|| invalid(format!("空にできない欄です: {name}")))?;
+            if map.contains_key(*key) {
+                return Err(invalid(format!(
+                    "{name} を書き換えと空にするの両方に指定しています"
+                )));
+            }
+            map.insert(key.to_string(), empty());
+        }
+        if map.is_empty() {
+            return Err(invalid("変える欄がありません"));
+        }
+        Ok(map)
+    }
+}
+
+fn day_of(paths: &Paths, d: NaiveDate) -> AppResult<JournalDay> {
+    Ok(journal::read_journal(paths)?
+        .into_iter()
+        .find(|x| x.date == d)
+        .unwrap_or(JournalDay {
+            date: d,
+            ..JournalDay::default()
+        }))
+}
+
+fn read_date(v: &str) -> AppResult<NaiveDate> {
+    NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(|_| invalid(format!("日付が読めません: {v}")))
+}
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::Invalid {
@@ -705,6 +861,90 @@ impl Service {
             Err(project_not_found(project))
         }
     }
+
+    /// Writes one day's patch as the server's device, under one store lock, and asks for a
+    /// sync when the file changed. `build` sees the day merged across every device.
+    fn write_report(
+        &self,
+        date: &str,
+        build: impl FnOnce(&JournalDay) -> AppResult<JournalPatch>,
+    ) -> AppResult<JournalDay> {
+        let d = journal_auto::parse_day(date, (self.today)())?;
+        let now = (self.now)();
+        let (changed, day) = self.with_store(|s| {
+            let patch = build(&day_of(s.paths(), d)?)?;
+            let changed = journal::write_journal(s.paths(), MCP_DEVICE, d, &patch, now)?;
+            Ok((changed, day_of(s.paths(), d)?))
+        })?;
+        if changed {
+            self.sync.after_save();
+        }
+        Ok(day)
+    }
+
+    pub fn get_daily_report(&self, date: &str) -> AppResult<DailyReport> {
+        let d = journal_auto::parse_day(date, (self.today)())?;
+        self.with_store(|s| {
+            let health = metrics::read_health(s.paths())?
+                .into_iter()
+                .find(|h| h.date == d);
+            Ok(DailyReport {
+                report: day_of(s.paths(), d)?,
+                auto: journal_auto::auto_of(s, d)?,
+                health,
+            })
+        })
+    }
+
+    pub fn list_daily_reports(
+        &self,
+        from: &str,
+        to: &str,
+        tag: Option<&str>,
+    ) -> AppResult<Vec<ReportSummary>> {
+        let (from, to) = (read_date(from)?, read_date(to)?);
+        if from > to {
+            return Err(invalid("from が to より後の日付です"));
+        }
+        self.with_store(|s| {
+            let mut out: Vec<ReportSummary> = journal::read_journal(s.paths())?
+                .into_iter()
+                .filter(|d| d.date >= from && d.date <= to && d.is_written())
+                .filter(|d| tag.is_none_or(|t| d.tags.iter().any(|x| x == t)))
+                .map(ReportSummary::of)
+                .collect();
+            out.sort_by(|a, b| b.date.cmp(&a.date));
+            Ok(out)
+        })
+    }
+
+    pub fn update_daily_report(&self, date: &str, changes: ReportChanges) -> AppResult<JournalDay> {
+        let patch = JournalPatch::from_json(&changes.into_map()?)?;
+        self.write_report(date, |_| Ok(patch))
+    }
+
+    pub fn add_daily_report_items(
+        &self,
+        date: &str,
+        list: ReportList,
+        items: &[String],
+    ) -> AppResult<JournalDay> {
+        let items: Vec<String> = items
+            .iter()
+            .map(|i| i.trim().to_string())
+            .filter(|i| !i.is_empty())
+            .collect();
+        if items.is_empty() {
+            return Err(invalid("足す項目がありません"));
+        }
+        self.write_report(date, |day| {
+            let mut next = list.of(day).clone();
+            next.extend(items);
+            let mut map = Map::new();
+            map.insert(list.key().to_string(), Value::from(next));
+            JournalPatch::from_json(&map)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -712,7 +952,6 @@ mod tests {
     use super::*;
     use chrono::{NaiveDateTime, TimeZone};
     use powertodo_core::domain::{Priority, TaskInput};
-    use powertodo_core::store::paths::Paths;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -1867,5 +2106,234 @@ mod tests {
     fn view_kind_deserializes_snake_case() {
         let k: TaskViewKind = serde_json::from_str("\"overdue\"").unwrap();
         assert_eq!(k, TaskViewKind::Overdue);
+    }
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+    fn ago(n: i64) -> String {
+        (today() - chrono::Duration::days(n))
+            .format("%Y-%m-%d")
+            .to_string()
+    }
+    fn syncs(f: &Fixture) -> usize {
+        f.rec.0.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn get_daily_report_returns_written_fields_and_the_next_days_tasks() {
+        let f = fixture();
+        let changes = ReportChanges {
+            notes: Some(s(&["資料を見た"])),
+            ..ReportChanges::default()
+        };
+        f.svc.update_daily_report(&ago(1), changes).unwrap();
+        let r = f.svc.get_daily_report(&ago(1)).unwrap();
+        assert_eq!(r.report.notes, ["資料を見た"]);
+        let tomorrow = sorted(titles(&r.auto.tomorrow));
+        assert!(tomorrow.contains(&"today".to_string()), "{tomorrow:?}");
+        assert!(tomorrow.contains(&"laundry".to_string()), "{tomorrow:?}");
+        assert!(r.health.is_none());
+        assert!(f.paths.journal_dir().join("mcp.jsonl").is_file());
+    }
+
+    #[test]
+    fn a_future_date_is_refused_by_every_date_tool() {
+        let f = fixture();
+        let future = (today() + chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        assert!(f.svc.get_daily_report(&future).is_err());
+        let changes = ReportChanges {
+            rating: Some(3),
+            ..ReportChanges::default()
+        };
+        assert!(f.svc.update_daily_report(&future, changes).is_err());
+        assert!(
+            f.svc
+                .add_daily_report_items(&future, ReportList::Notes, &s(&["a"]))
+                .is_err()
+        );
+        assert!(!f.paths.journal_dir().join("mcp.jsonl").exists());
+        assert_eq!(syncs(&f), 0);
+    }
+
+    #[test]
+    fn update_changes_only_the_given_fields_and_replaces_lists() {
+        let f = fixture();
+        let first = ReportChanges {
+            notes: Some(s(&["a", "b"])),
+            learned: Some("わかった".into()),
+            ..ReportChanges::default()
+        };
+        f.svc.update_daily_report(&ago(0), first).unwrap();
+        let second = ReportChanges {
+            rating: Some(4),
+            notes: Some(s(&["c"])),
+            ..ReportChanges::default()
+        };
+        let day = f.svc.update_daily_report(&ago(0), second).unwrap();
+        assert_eq!(day.rating, Some(4));
+        assert_eq!(day.notes, ["c"]);
+        assert_eq!(day.learned, "わかった");
+    }
+
+    #[test]
+    fn clear_empties_a_field_and_bad_updates_are_refused() {
+        let f = fixture();
+        let first = ReportChanges {
+            rating: Some(2),
+            learned: Some("x".into()),
+            ..ReportChanges::default()
+        };
+        f.svc.update_daily_report(&ago(0), first).unwrap();
+        let clear = ReportChanges {
+            clear: s(&["learned", "rating"]),
+            ..ReportChanges::default()
+        };
+        let day = f.svc.update_daily_report(&ago(0), clear).unwrap();
+        assert_eq!((day.rating, day.learned.as_str()), (None, ""));
+
+        let unknown = ReportChanges {
+            clear: s(&["mood"]),
+            ..ReportChanges::default()
+        };
+        assert!(f.svc.update_daily_report(&ago(0), unknown).is_err());
+        assert!(
+            f.svc
+                .update_daily_report(&ago(0), ReportChanges::default())
+                .is_err()
+        );
+        let out_of_range = ReportChanges {
+            rating: Some(6),
+            ..ReportChanges::default()
+        };
+        assert!(f.svc.update_daily_report(&ago(0), out_of_range).is_err());
+    }
+
+    #[test]
+    fn a_field_both_set_and_cleared_is_refused() {
+        let f = fixture();
+        let both = ReportChanges {
+            learned: Some("a".into()),
+            clear: s(&["learned"]),
+            ..ReportChanges::default()
+        };
+        assert!(f.svc.update_daily_report(&ago(0), both).is_err());
+        assert!(!f.paths.journal_dir().join("mcp.jsonl").exists());
+    }
+
+    #[test]
+    fn an_unchanged_update_does_not_request_sync() {
+        let f = fixture();
+        let changes = || ReportChanges {
+            consult: Some(s(&["見積もりの相談"])),
+            ..ReportChanges::default()
+        };
+        f.svc.update_daily_report(&ago(0), changes()).unwrap();
+        f.svc.update_daily_report(&ago(0), changes()).unwrap();
+        assert_eq!(syncs(&f), 1);
+    }
+
+    #[test]
+    fn add_items_appends_to_the_list_merged_from_every_device() {
+        let f = fixture();
+        let mut patch = serde_json::Map::new();
+        patch.insert("notes".into(), serde_json::json!(["x"]));
+        let patch = JournalPatch::from_json(&patch).unwrap();
+        let d = today();
+        journal::write_journal(&f.paths, "dev-a", d, &patch, now()).unwrap();
+
+        let day = f
+            .svc
+            .add_daily_report_items(&ago(0), ReportList::Notes, &s(&["y"]))
+            .unwrap();
+        assert_eq!(day.notes, ["x", "y"]);
+        assert_eq!(syncs(&f), 1);
+    }
+
+    #[test]
+    fn blank_items_are_dropped_and_all_blank_is_refused() {
+        let f = fixture();
+        let day = f
+            .svc
+            .add_daily_report_items(&ago(0), ReportList::Concerns, &s(&[" a ", "  ", "b"]))
+            .unwrap();
+        assert_eq!(day.concerns, ["a", "b"]);
+        assert!(
+            f.svc
+                .add_daily_report_items(&ago(0), ReportList::Concerns, &s(&["  ", ""]))
+                .is_err()
+        );
+        assert_eq!(syncs(&f), 1);
+    }
+
+    #[test]
+    fn list_filters_by_range_and_tag_newest_first() {
+        let f = fixture();
+        let up = |n: i64, c: ReportChanges| f.svc.update_daily_report(&ago(n), c).unwrap();
+        up(
+            5,
+            ReportChanges {
+                tags: Some(s(&["会議"])),
+                learned: Some("一行目\n二行目".into()),
+                ..ReportChanges::default()
+            },
+        );
+        up(
+            3,
+            ReportChanges {
+                notes: Some(s(&["a", "b"])),
+                ..ReportChanges::default()
+            },
+        );
+        up(
+            1,
+            ReportChanges {
+                rating: Some(5),
+                ..ReportChanges::default()
+            },
+        );
+        // Written, then emptied: not a written day.
+        up(
+            2,
+            ReportChanges {
+                rating: Some(1),
+                ..ReportChanges::default()
+            },
+        );
+        up(
+            2,
+            ReportChanges {
+                clear: s(&["rating"]),
+                ..ReportChanges::default()
+            },
+        );
+
+        let all = f.svc.list_daily_reports(&ago(6), &ago(0), None).unwrap();
+        let dates: Vec<String> = all.iter().map(|r| r.date.to_string()).collect();
+        assert_eq!(dates, [ago(1), ago(3), ago(5)]);
+        assert_eq!(all[1].notes, 2);
+        assert_eq!(all[2].learned_first_line, "一行目");
+
+        let tagged = f
+            .svc
+            .list_daily_reports(&ago(6), &ago(0), Some("会議"))
+            .unwrap();
+        assert_eq!(tagged.len(), 1);
+        let narrow = f.svc.list_daily_reports(&ago(4), &ago(2), None).unwrap();
+        assert_eq!(narrow.len(), 1);
+        let future_to = (today() + chrono::Duration::days(30))
+            .format("%Y-%m-%d")
+            .to_string();
+        assert_eq!(
+            f.svc
+                .list_daily_reports(&ago(6), &future_to, None)
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(f.svc.list_daily_reports(&ago(0), &ago(6), None).is_err());
+        assert!(f.svc.list_daily_reports("bad", &ago(0), None).is_err());
     }
 }

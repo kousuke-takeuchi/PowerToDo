@@ -7,6 +7,8 @@ pub mod autostart;
 pub mod calendar;
 pub mod comments;
 pub mod docs;
+pub mod health;
+pub mod journal;
 pub mod notify_check;
 pub mod productivity;
 pub mod saver;
@@ -717,6 +719,17 @@ impl SyncHost for TauriSyncHost {
         let _ = self
             .app
             .emit("activity-changed", serde_json::json!({ "files": files }));
+    }
+
+    fn metrics_changed(&self, files: &[String]) {
+        let _ = self
+            .app
+            .emit("metrics-changed", serde_json::json!({ "files": files }));
+    }
+    fn journal_changed(&self, files: &[String]) {
+        let _ = self
+            .app
+            .emit("journal-changed", serde_json::json!({ "files": files }));
     }
 
     fn projects_reloaded(&self, names: &[String]) {

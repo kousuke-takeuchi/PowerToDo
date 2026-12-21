@@ -147,6 +147,52 @@ pub struct Summary {
     pub karma: Option<Karma>,
 }
 
+/// One completion on the daily report (spec 日報 §1.2): the name it had when it was completed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DoneItem {
+    pub title: Option<String>,
+    pub project: Option<String>,
+    #[serde(serialize_with = "ser_at")]
+    pub at: NaiveDateTime,
+}
+
+fn ser_at<S: serde::Serializer>(v: &NaiveDateTime, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&v.format("%Y-%m-%dT%H:%M:%S").to_string())
+}
+
+/// Completions of `date` that were not undone, oldest first.
+pub fn done_on(entries: &[Entry], date: NaiveDate) -> Vec<DoneItem> {
+    let mut out: Vec<DoneItem> = effective_done(entries)
+        .into_iter()
+        .filter(|e| e.at.date() == date)
+        .map(|e| DoneItem {
+            title: e.title.clone(),
+            project: e.project.clone(),
+            at: e.at,
+        })
+        .collect();
+    out.sort_by_key(|i| i.at);
+    out
+}
+
+/// The change of the karma total on `date` (the summary as it stood at the end of that day).
+pub fn day_change(
+    entries: &[Entry],
+    s: &ProductivitySettings,
+    week_start: &str,
+    date: NaiveDate,
+) -> Option<i64> {
+    let k = summarize(entries, s, week_start, date).karma?;
+    let n = k.trend.len();
+    let today = k.trend.get(n.checked_sub(1)?)?.1;
+    let before = n
+        .checked_sub(2)
+        .and_then(|i| k.trend.get(i))
+        .map_or(0, |x| x.1);
+    Some(today - before)
+}
+
 /// `done` lines not cancelled by an `undo` whose `of` is their id.
 fn effective_done(entries: &[Entry]) -> Vec<&Entry> {
     // A device that upgrades later imports completions another device already logged with a
@@ -624,6 +670,47 @@ mod tests {
             title: None,
             parts: None,
         }
+    }
+
+    fn done_at(when: &str, project: &str, no: u32, title: &str) -> Entry {
+        let mut e = done(when, project, None, None, None);
+        e.no = Some(no);
+        e.title = Some(title.into());
+        e
+    }
+
+    fn undo_at(of: &Entry, when: &str) -> Entry {
+        let id = format!("u{}", NEXT.fetch_add(1, Ordering::SeqCst));
+        Entry::undo(id, at(when), "dev", of)
+    }
+
+    #[test]
+    fn done_on_lists_the_days_completions_without_undone_ones() {
+        let a = done_at("2026-12-21T09:00", "仕事", 1, "見積書を送る");
+        let b = done_at("2026-12-21T10:00", "仕事", 2, "週報を書く");
+        let c = done_at("2026-12-20T23:59", "仕事", 3, "前の日");
+        let u = undo_at(&b, "2026-12-21T10:05");
+        let items = done_on(&[a, b, c, u], day("2026-12-21"));
+        let titles: Vec<_> = items.iter().map(|i| i.title.clone().unwrap()).collect();
+        assert_eq!(titles, vec!["見積書を送る".to_string()]);
+    }
+
+    #[test]
+    fn day_change_is_the_karma_gained_that_day() {
+        let s = ProductivitySettings {
+            days_off: vec![],
+            ..no_goals()
+        };
+        let e = vec![
+            done_at("2026-12-20T09:00", "仕事", 1, "a"),
+            done_at("2026-12-21T09:00", "仕事", 2, "b"),
+            done_at("2026-12-21T10:00", "仕事", 3, "c"),
+        ];
+        let d = day("2026-12-21");
+        let expected: i64 = e[1..].iter().map(points_for).sum();
+        assert_eq!(day_change(&e, &s, "mon", d), Some(expected));
+        let off = ProductivitySettings { karma: false, ..s };
+        assert_eq!(day_change(&e, &off, "mon", d), None);
     }
 
     fn sums_match(k: &Karma) {

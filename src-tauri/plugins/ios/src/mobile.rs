@@ -5,7 +5,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::plugin::{PluginApi, PluginHandle};
 use tauri::{AppHandle, Runtime};
 
-use crate::{BadgeAt, Error, PathInfo, Result};
+use crate::{BadgeAt, Error, HealthStatus, PathInfo, Result};
 
 tauri::ios_plugin_binding!(init_plugin_powertodo_ios);
 
@@ -117,5 +117,72 @@ impl<R: Runtime> PowerToDoIos<R> {
         self.0
             .run_mobile_plugin::<()>("scheduleBadges", Args { items })
             .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// Whether HealthKit would show the permission sheet. Blocking: call it off the main thread.
+    pub fn health_status(&self) -> Result<HealthStatus> {
+        #[derive(Deserialize)]
+        struct Reply {
+            status: HealthStatus,
+        }
+        self.0
+            .run_mobile_plugin::<Reply>("healthStatus", ())
+            .map(|r| r.status)
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// Asks for reading every type. Returns when HealthKit answers (which may take minutes when no
+    /// sheet appears). Blocking: call it off the main thread.
+    pub fn health_request(&self) -> Result<()> {
+        self.0
+            .run_mobile_plugin::<()>("healthRequest", ())
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// The last `days` days as daily summaries plus the raw sleep intervals (JSON as
+    /// `HealthReader.Reading` writes it; the app types it). Blocking: call it off the main thread.
+    pub fn health_read(&self, days: u32) -> Result<serde_json::Value> {
+        #[derive(Serialize)]
+        struct Args {
+            days: u32,
+        }
+        self.0
+            .run_mobile_plugin::<serde_json::Value>("healthRead", Args { days })
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// Tells HealthKit that the background deliveries waiting on a read are handled (the read
+    /// ended, failed or was skipped). Without it they end after 25 s.
+    pub fn health_read_done(&self) -> Result<()> {
+        self.0
+            .run_mobile_plugin::<()>("healthReadDone", ())
+            .map_err(|e| Error::Failed(e.to_string()))
+    }
+
+    /// Calls `handler` whenever HealthKit reports new samples of a watched type (also once right
+    /// after starting, and when the app is woken in the background).
+    pub fn on_health_change(&self, handler: impl Fn() + Send + Sync + 'static) -> Result<()> {
+        #[derive(Serialize)]
+        struct RegisterListener {
+            event: &'static str,
+            handler: Channel,
+        }
+        let channel = Channel::new(move |_| {
+            handler();
+            Ok(())
+        });
+        let failed = |e: tauri::plugin::mobile::PluginInvokeError| Error::Failed(e.to_string());
+        self.0
+            .run_mobile_plugin::<()>(
+                "registerListener",
+                RegisterListener {
+                    event: "healthChanged",
+                    handler: channel,
+                },
+            )
+            .map_err(failed)?;
+        self.0
+            .run_mobile_plugin::<()>("startHealthObserver", ())
+            .map_err(failed)
     }
 }

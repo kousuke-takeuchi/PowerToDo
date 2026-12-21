@@ -132,6 +132,54 @@ pub fn is_activity_key(name: &str) -> bool {
         .is_some_and(is_activity_leaf)
 }
 
+/// The same as [`ACTIVITY_KEY_PREFIX`] for the health and screen time summaries.
+pub const METRICS_KEY_PREFIX: &str = "_metrics/";
+
+/// The same as [`ACTIVITY_KEY_PREFIX`] for the daily report's fields (spec 日報 §4.3).
+pub const JOURNAL_KEY_PREFIX: &str = "_journal/";
+
+/// The folders of per-device JSON-lines files synced by the log pass: merged by line id on a
+/// conflict, never archived (spec 生産性 §1.1, §1.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LogFolder {
+    /// `_activity/`: the completion log.
+    Activity,
+    /// `_metrics/`: daily health and screen time summaries.
+    Metrics,
+    /// `_journal/`: the daily report's hand-written fields.
+    Journal,
+}
+
+impl LogFolder {
+    pub const ALL: [LogFolder; 3] = [LogFolder::Activity, LogFolder::Metrics, LogFolder::Journal];
+
+    /// The folder name in the data folder and on the target.
+    pub fn dir(self) -> &'static str {
+        match self {
+            LogFolder::Activity => "_activity",
+            LogFolder::Metrics => "_metrics",
+            LogFolder::Journal => "_journal",
+        }
+    }
+
+    /// The prefix of its records in `sync.json` (folder name plus `/`).
+    pub fn key_prefix(self) -> &'static str {
+        match self {
+            LogFolder::Activity => ACTIVITY_KEY_PREFIX,
+            LogFolder::Metrics => METRICS_KEY_PREFIX,
+            LogFolder::Journal => JOURNAL_KEY_PREFIX,
+        }
+    }
+}
+
+/// `true` for `_activity/<leaf>.jsonl`, `_metrics/<leaf>.jsonl` and `_journal/<leaf>.jsonl`.
+pub fn is_log_key(name: &str) -> bool {
+    LogFolder::ALL.iter().any(|f| {
+        name.strip_prefix(f.key_prefix())
+            .is_some_and(is_activity_leaf)
+    })
+}
+
 /// Records of project documents are kept in `sync.json` under this prefix plus the file name, and
 /// the 30 s check lists them under it too. The xlsx pass leaves these keys alone.
 pub const DOC_KEY_PREFIX: &str = "_docs/";

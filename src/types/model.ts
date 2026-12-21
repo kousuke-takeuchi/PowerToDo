@@ -244,3 +244,25 @@ export type KarmaUpdate = { date: string; points: number; change: number; items:
 export type Karma = { points: number; level: number; levelName: string; nextName: string | null; toNext: number | null; trend: [string, number][]; updates: KarmaUpdate[] };
 /** `productivity_summary`. `karma` is null while karma is off. `last7` / `last4` are newest first. */
 export type ProductivitySummary = { since: string | null; totalDone: number; today: number; week: number; dailyStreak: Streak; weeklyStreak: Streak; last7: Bar[]; last4: Bar[]; karma: Karma | null };
+
+export type HealthStatus = "unavailable" | "shouldRequest" | "unnecessary";
+export type HealthQuantity = { unit: string; sum?: number; avg?: number; min?: number; max?: number };
+export type HealthSleep = { inBed: number; asleep: number; core: number; deep: number; rem: number; awake: number; start?: string; end?: string };
+/** One day of `_metrics/health.<device>.jsonl` (spec 生産性 §1.2). Minutes for sleep; `q` keyed by HealthKit identifier. */
+export type HealthDay = {
+  date: string;
+  readAt: string;
+  device: string;
+  q?: Record<string, HealthQuantity>;
+  c?: Record<string, { count: number; minutes?: number }>;
+  sleep?: HealthSleep;
+  workouts?: Record<string, { count: number; minutes: number }>;
+  mind?: { count: number; valence: number };
+};
+
+/** Daily report fields (spec 日報 §1.1). */
+export interface JournalDay { date: string; rating: number | null; tags: string[]; notes: string[]; consult: string[]; concerns: string[]; learned: string; tomorrowNote: string; }
+export type JournalField = "rating" | "tags" | "notes" | "consult" | "concerns" | "learned" | "tomorrowNote";
+export type JournalPatch = Partial<Pick<JournalDay, JournalField>>;
+export interface JournalDoneItem { title: string | null; project: string | null; at: string; }
+export interface JournalAuto { done: JournalDoneItem[]; points: number | null; tomorrow: Task[]; }

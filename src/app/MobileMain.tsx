@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { AnimatePresence } from "motion/react";
 import { api, errorMessage } from "../api/client";
 import { usePlatform } from "./platform";
-import { onActivityChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
-import type { AppStateDto, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
+import { onActivityChanged, onMetricsChanged, onNotificationError, onOpenTask, onProjectChanged, onProjectsChanged, onWatchFailed, onWindowShown } from "../api/events";
+import type { AppStateDto, HealthDay, HealthStatus, Label, NotificationPermission, SearchHit, Task, TokenKind } from "../types/model";
 import { CalendarRange, ChartGantt, FileText, Pencil, Plus } from "lucide-react";
 import { BottomSheet, SheetCard, SheetRow } from "../views/mobile/BottomSheet";
 import { MobileProductivity } from "../views/mobile/MobileProductivity";
+import { MobileAnalysis } from "../views/mobile/MobileAnalysis";
+import { shouldReadHealth } from "./analysis";
 import { DATE_SHEET_FORM, DateSheet } from "../views/mobile/DateSheet";
 import { MobileBrowse } from "../views/mobile/MobileBrowse";
 import { MobileLabelDetail, MobileLabels } from "../views/mobile/MobileLabels";
@@ -56,6 +58,8 @@ import { useSettingsPanes } from "./useSettingsPanes";
 import { ViewOptionsCtx, useView, useViewOptionsStore } from "./view/ViewOptionsContext";
 import { VIEW_SHEET_FORM, ViewSheet } from "../views/mobile/ViewSheet";
 import { CalendarSheetHost } from "../views/mobile/CalendarSheetHost";
+import { MobileDailyReport } from "../views/mobile/MobileDailyReport";
+import { useJournal } from "./useJournal";
 import { MobileDoc, MobileDocsList } from "../views/mobile/MobileDocs";
 import { DetailSheet } from "../views/mobile/DetailSheet";
 import { ScreenStack } from "../views/mobile/ScreenStack";
@@ -83,6 +87,30 @@ const sheetTitle: Record<NonNullable<SheetState>["kind"], (s: NonNullable<SheetS
 const QA_PICKER_TITLE: Record<"reminder" | InsertKind, string> = { reminder: "リマインダー", date: "日付", priority: "優先度", project: "プロジェクト", label: "ラベル" };
 /** 開いている下部シート。状態はここ (画面の子ではなく MobileMain) に持つ: 一覧の再読み込みや画面の差し替えで失わない。 */
 type SheetState = { kind: "menu" | "date" | "priority" | "move"; task: Task } | { kind: "reschedule" } | null;
+
+/** The 日報 screen of the iPhone app: the page (M-25) on top of `useJournal`'s state and autosave. */
+function MobileJournalScreen({ today, banner, onBack, onTabChange, onError }: { today: string; banner: React.ReactNode; onBack: () => void; onTabChange: (t: MobileTab) => void; onError: (e: unknown) => void }) {
+  const j = useJournal(today, onError);
+  return (
+    <MobileDailyReport
+      today={today}
+      date={j.date}
+      day={j.day}
+      days={j.days}
+      auto={j.auto}
+      autoFailed={j.autoFailed}
+      health={j.health}
+      events={j.events}
+      tomorrowEvents={j.tomorrowEvents}
+      onDate={j.setDate}
+      onSave={j.save}
+      onBlur={() => void j.flush()}
+      banner={banner}
+      onBack={onBack}
+      onTabChange={onTabChange}
+    />
+  );
+}
 
 /**
  * iPhone の通常画面 (仕様 §4): 下部タブ (今日 / 近日 / 検索 / 一覧) + ドロワー + プロジェクト / ラベルの画面 + タスク詳細。
@@ -155,6 +183,47 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
     void refreshProductivity();
     return refreshCounts();
   }, [refreshCounts, refreshProductivity]);
+
+  // 分析 (M-22, M-23): status and days are read when the sheet opens, on return to the front and when a
+  // summary file changed (this iPhone's read or another device's sync).
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null);
+  const [healthDays, setHealthDays] = useState<HealthDay[]>([]);
+  const healthStatusRef = useRef<HealthStatus | null>(null);
+  const loadHealth = useCallback(async (why: "opened" | "returned" | "allowed" | "changed") => {
+    try {
+      const status = await api.healthStatus();
+      const before = healthStatusRef.current;
+      healthStatusRef.current = status;
+      setHealthStatus(status);
+      if (shouldReadHealth(why, before, status)) await api.healthRefresh();
+      setHealthDays(await api.healthDays());
+    } catch (e) {
+      showErrorRef.current(e);
+    }
+  }, []);
+  useEffect(() => {
+    if (!analysisOpen) return;
+    healthStatusRef.current = null;
+    void loadHealth("opened");
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadHealth("returned");
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const off = onMetricsChanged(() => void loadHealth("changed"));
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      off();
+    };
+  }, [analysisOpen, loadHealth]);
+  const allowHealth = useCallback(async () => {
+    try {
+      await api.healthRequest();
+    } catch (e) {
+      showErrorRef.current(e);
+    }
+    await loadHealth("allowed");
+  }, [loadHealth]);
 
   const commentCounts = useCommentCounts(summaries.map((s) => s.name));
   const attachmentCounts = useAttachmentCounts(summaries.map((s) => s.name));
@@ -491,7 +560,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         ? { kind: "project", name: screen.project }
         : screen.kind === "label"
           ? { kind: "labels" }
-          : screen.kind === "browse"
+          : screen.kind === "browse" || screen.kind === "journal"
             ? undefined
             : { kind: screen.kind };
   // 表示のシート (右上の「…」): Today / Upcoming.
@@ -727,6 +796,15 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         today={today}
         onSettingsChange={(next) => void productivity.save(next)}
         onClose={() => setProductivityOpen(false)}
+      />
+      <MobileAnalysis
+        open={analysisOpen}
+        status={healthStatus}
+        days={healthDays}
+        today={today}
+        weekStart={settingsPanes.datetime.weekStart}
+        onAllow={allowHealth}
+        onClose={() => setAnalysisOpen(false)}
       />
       <BottomSheet fill size="large" open={calendarEvent !== null} title="予定" onClose={closeCalendarEvent}>
         {calendarEvent && <CalendarEventDetail event={calendarEvent} today={today} />}
@@ -1063,6 +1141,8 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         syncErrorText={syncErrorText(syncStatus, syncClickable)}
         onSync={headerSync}
         onOpenProductivity={() => setProductivityOpen(true)}
+        onOpenAnalysis={() => setAnalysisOpen(true)}
+        onOpenJournal={() => push({ kind: "journal" })}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}
@@ -1092,6 +1172,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         }
               />
     );
+  }
+  if (screen.kind === "journal") {
+    return <MobileJournalScreen today={today} banner={banner} onBack={back} onTabChange={goTab} onError={showError} />;
   }
   if (screen.kind === "docs") {
     return (

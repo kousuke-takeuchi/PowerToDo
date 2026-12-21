@@ -62,8 +62,14 @@ targets:
         NSLocalNetworkUsageDescription: 家の NAS と直接つないで同期を速くするために使います。
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        NSCameraUsageDescription: タスクのコメントに添える写真を撮るために使います。
+        NSHealthShareUsageDescription: 睡眠や歩数を読み、生産性の点と並べて見るために使います。読むだけで、書き込みはしません。
     entitlements:
       path: powertodo_iOS/powertodo_iOS.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full

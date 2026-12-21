@@ -26,6 +26,7 @@ import { DocsPane } from "../views/DocsPane";
 import { QuickAddDialog } from "../views/QuickAddDialog";
 import { SearchDialog } from "../views/SearchDialog";
 import { Productivity } from "../views/Productivity";
+import { JournalScreen } from "./JournalScreen";
 import { SettingsDialog } from "../views/SettingsDialog";
 import type { SettingsPane } from "../views/SettingsDialog";
 import { CalendarDialogHost } from "../views/CalendarDialogHost";
@@ -536,6 +537,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         setDrawer(false);
         setProductivityOpen(true);
       }}
+      onJournal={() => navigate({ kind: "journal" })}
       onCreateProject={(name) => void createProject(name)}
       onOpenSettings={() => {
         setDrawer(false);
@@ -995,6 +997,8 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
         projectOrder={summaries.map((s) => s.name)}
       />
     );
+  } else if (nav.kind === "journal") {
+    body = <JournalScreen today={today} onError={showError} />;
   } else if (p.error) {
     body = (
       <ProjectView
@@ -1327,7 +1331,7 @@ export function Main({ app, syncConflicts }: { app: AppStateDto; syncConflicts: 
     <AppShell
       width={width}
       // The board uses the whole pane (its columns scroll sideways); the list keeps the 800 column.
-      fullWidth={(nav.kind === "inbox" || nav.kind === "project") && (projectBoard || paneOpen?.mode === "gantt") && !p.error && !!view}
+      fullWidth={nav.kind === "journal" || ((nav.kind === "inbox" || nav.kind === "project") && (projectBoard || paneOpen?.mode === "gantt") && !p.error && !!view)}
       fill
       syncState={syncState}
       sidebar={sidebar}

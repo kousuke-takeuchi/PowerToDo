@@ -88,3 +88,10 @@ test("the gantt screen belongs to its project: rename follows it, removal pops i
   assert.deepEqual(screenOf(reduceNav(s, { type: "renamed", from: "仕事", to: "業務" })), { kind: "gantt", project: "業務", section: "設計" });
   assert.deepEqual(reduceNav(s, { type: "removed", project: "仕事" }).browse, []);
 });
+
+test("the journal screen is pushed on the browse stack and popped by back", () => {
+  let s = reduceNav(INITIAL_NAV, { type: "open", screen: { kind: "journal" } });
+  assert.deepEqual(screenOf(s), { kind: "journal" });
+  s = reduceNav(s, { type: "back" });
+  assert.deepEqual(screenOf(s), { kind: "browse" });
+});

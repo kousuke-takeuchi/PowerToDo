@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>M-22 分析</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP%3Awght%40100..900&display=swap" rel="stylesheet" />
+    <style>
+      *, ::before, ::after { box-sizing: border-box; }
+      body { margin: 0; background: #FFFFFF; font-family: "Noto Sans JP", system-ui, sans-serif; color: #202020; }
+      svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+      svg text { stroke: none; fill: #8A8A8A; font-family: "Noto Sans JP", system-ui, sans-serif; }
+
+      .seg { height: 36px; border-radius: 18px; background: #EEEEEE; display: flex; padding: 3px; }
+      .seg div { flex: 1; display: grid; place-items: center; font-size: 14px; border-radius: 15px; }
+      .seg .on { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+      .range { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+      .range svg { width: 18px; height: 18px; color: #666666; }
+      .range .muted { color: #C8C8C8; }
+      h3 { margin: 0 0 10px; font-size: 14px; color: #8A8A8A; font-weight: 600; }
+      .legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: #444444; margin-bottom: 6px; }
+      .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #DC4C3E; margin-right: 5px; vertical-align: -1px; }
+      .legend i.line { height: 3px; border-radius: 2px; background: #246FE0; vertical-align: 2px; }
+      .chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: #F2EFED; font-size: 12px; color: #202020; margin-left: auto; }
+      .chip svg { width: 14px; height: 14px; }
+      .eff { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #EEEEEE; }
+      .eff .name { width: 132px; font-size: 13px; font-weight: 600; }
+      .eff .name small { display: block; font-weight: 400; color: #8A8A8A; font-size: 11px; }
+      .eff .txt { flex: 1; font-size: 13px; line-height: 1.5; }
+      .eff .txt small { display: block; color: #8A8A8A; font-size: 12px; }
+      .eff .val { font-size: 17px; font-weight: 700; min-width: 58px; text-align: right; }
+      .eff .val.up { color: #058527; }
+      .eff .val.down { color: #DC4C3E; }
+      .eff.none .txt, .eff.none .val { color: #A0A0A0; }
+      .note { font-size: 12px; color: #8A8A8A; margin-top: 8px; display: flex; gap: 6px; align-items: flex-start; }
+      .note svg { width: 14px; height: 14px; margin-top: 2px; }
+      .mark { display: inline-block; font-size: 10px; color: #8A8A8A; border: 1px solid #CCCCCC; border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; vertical-align: 1px; }
+
+      .frame { position: relative; width: 390px; height: 844px; overflow: hidden; background: #BDB8B4; }
+      .status { position: absolute; left: 30px; top: 16px; font-size: 15px; font-weight: 600; }
+      .sheet { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: #FFFFFF; border-radius: 28px 28px 0 0; overflow: hidden; }
+      .bar { height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+      .bar .title { font-size: 17px; font-weight: 700; }
+      .pill { height: 44px; padding: 0 16px; border-radius: 22px; background: #FFFFFF; box-shadow: 0 1px 6px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 16px; font-weight: 500; }
+      .round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.14); background: #FFFFFF; }
+      .round.ok { background: #DC4C3E; color: #FFFFFF; }
+      .round svg { width: 22px; height: 22px; }
+      .pad { padding: 0 12px; }
+      .rangebar { display: flex; justify-content: center; margin: 14px 0 4px; }
+      .sec { margin: 0 12px; padding: 16px 0 14px; border-bottom: 1px solid #E6E6E6; }
+      .sec .top { display: flex; align-items: center; }
+      .eff .name { width: 78px; }
+      .eff .val { min-width: 50px; font-size: 16px; }
+
+    </style>
+  </head>
+  <body>
+    <div data-pencil-name="M-22 分析" class="frame">
+      <div class="status">9:41</div>
+      <div class="sheet">
+        <div class="bar"><div class="pill">項目</div><div class="title">分析</div><div class="round ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg></div></div>
+        <div class="pad"><div class="seg"><div>週</div><div class="on">月</div><div>年</div><div>すべて</div></div></div>
+        <div class="rangebar"><div class="range"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg><span>2026年12月</span><span class="muted"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg></span></div></div>
+        <div class="sec">
+          <div class="top"><h3 style="margin:0">推移</h3><span class="chip">重ねる: 睡眠 <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span></div>
+          <div class="legend" style="margin-top:8px"><span><i></i>生産性の点</span><span><i class="line"></i>睡眠 (時間)</span></div>
+          <svg viewBox="0 0 366 150" width="366" height="150" style="display:block"><line x1="24" y1="130.0" x2="338" y2="130.0" stroke="#EEEEEE" stroke-width="1" /><text x="18" y="134.0" font-size="10" text-anchor="end">0</text><line x1="24" y1="89.3" x2="338" y2="89.3" stroke="#EEEEEE" stroke-width="1" /><text x="18" y="93.3" font-size="10" text-anchor="end">10</text><line x1="24" y1="48.7" x2="338" y2="48.7" stroke="#EEEEEE" stroke-width="1" /><text x="18" y="52.7" font-size="10" text-anchor="end">20</text><line x1="24" y1="8.0" x2="338" y2="8.0" stroke="#EEEEEE" stroke-width="1" /><text x="18" y="12.0" font-size="10" text-anchor="end">30</text><text x="344" y="134.0" font-size="10" style="fill:#246FE0">4h</text><text x="344" y="85.2" font-size="10" style="fill:#246FE0">6h</text><text x="344" y="36.4" font-size="10" style="fill:#246FE0">8h</text><rect x="25.9" y="73.1" width="6.3" height="56.9" rx="2" fill="#DC4C3E" stroke="none" /><rect x="36.1" y="40.5" width="6.3" height="89.5" rx="2" fill="#DC4C3E" stroke="none" /><rect x="46.2" y="56.8" width="6.3" height="73.2" rx="2" fill="#DC4C3E" stroke="none" /><rect x="56.3" y="93.4" width="6.3" height="36.6" rx="2" fill="#DC4C3E" stroke="none" /><rect x="66.4" y="130.0" width="6.3" height="0.0" rx="2" fill="#DC4C3E" stroke="none" /><rect x="76.6" y="28.3" width="6.3" height="101.7" rx="2" fill="#DC4C3E" stroke="none" /><rect x="86.7" y="52.7" width="6.3" height="77.3" rx="2" fill="#DC4C3E" stroke="none" /><rect x="96.8" y="44.6" width="6.3" height="85.4" rx="2" fill="#DC4C3E" stroke="none" /><rect x="107.0" y="60.9" width="6.3" height="69.1" rx="2" fill="#DC4C3E" stroke="none" /><rect x="117.1" y="81.2" width="6.3" height="48.8" rx="2" fill="#DC4C3E" stroke="none" /><rect x="127.2" y="44.6" width="6.3" height="85.4" rx="2" fill="#DC4C3E" stroke="none" /><rect x="137.3" y="52.7" width="6.3" height="77.3" rx="2" fill="#DC4C3E" stroke="none" /><rect x="147.5" y="48.7" width="6.3" height="81.3" rx="2" fill="#DC4C3E" stroke="none" /><rect x="157.6" y="85.3" width="6.3" height="44.7" rx="2" fill="#DC4C3E" stroke="none" /><rect x="167.7" y="44.6" width="6.3" height="85.4" rx="2" fill="#B23A2E" stroke="none" /><rect x="177.9" y="97.5" width="6.3" height="32.5" rx="2" fill="#DC4C3E" stroke="none" opacity="0.45" /><polyline points="29.1,69.0 39.2,51.9 49.3,56.8 59.5,86.1 69.6,30.0 79.7,42.2 89.8,59.2 100.0,47.0 110.1,54.4 120.2,93.4 130.4,61.7 140.5,49.5 150.6,56.8 160.7,81.2 170.9,59.2" stroke="#246FE0" stroke-width="2" /><circle cx="29.1" cy="69.0" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="39.2" cy="51.9" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="49.3" cy="56.8" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="59.5" cy="86.1" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="69.6" cy="30.0" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="79.7" cy="42.2" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="89.8" cy="59.2" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="100.0" cy="47.0" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="110.1" cy="54.4" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="120.2" cy="93.4" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="130.4" cy="61.7" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="140.5" cy="49.5" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="150.6" cy="56.8" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="160.7" cy="81.2" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><circle cx="170.9" cy="59.2" r="2.5" fill="#FFFFFF" stroke="#246FE0" stroke-width="1.5" /><line x1="170.9" y1="8" x2="170.9" y2="130" stroke="#B5B5B5" stroke-width="1" stroke-dasharray="3 3" /><text x="29.1" y="146" font-size="10" text-anchor="middle">1</text><text x="69.6" y="146" font-size="10" text-anchor="middle">5</text><text x="120.2" y="146" font-size="10" text-anchor="middle">10</text><text x="170.9" y="146" font-size="10" text-anchor="middle">15</text><text x="221.5" y="146" font-size="10" text-anchor="middle">20</text><text x="272.2" y="146" font-size="10" text-anchor="middle">25</text><text x="322.8" y="146" font-size="10" text-anchor="middle">30</text></svg>
+        </div>
+        <div class="sec" style="border-bottom:none">
+          <h3>影響 (生産性の点との関係)</h3>
+          <div class="eff"><div class="name">睡眠</div><div class="txt">7 時間以上の日は、点が平均 +28%<small>5 日 対 5 日・相関 0.41</small></div><div class="val up">+28%</div></div><div class="eff"><div class="name">歩数</div><div class="txt">8,000 歩以上の日は、点が平均 +12%<small>5 日 対 5 日・相関 0.22</small></div><div class="val up">+12%</div></div><div class="eff"><div class="name">寝た時刻</div><div class="txt">0:30 より遅く寝た日は、点が平均 −15%<small>5 日 対 5 日・相関 −0.30</small></div><div class="val down">−15%</div></div><div class="eff none"><div class="name">スクリーン<br>タイム<span class="mark">目安</span></div><div class="txt">データが足りない (9 / 14 日)</div><div class="val ">—</div></div><div class="eff none"><div class="name">心拍数</div><div class="txt">データが足りない (0 / 14 日)</div><div class="val ">—</div></div>
+          <div class="note"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg><span>関係があるように見えるだけで、原因とは限りません。上位 3 分の 1 の日と下位 3 分の 1 の日の点の平均を比べています。</span></div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

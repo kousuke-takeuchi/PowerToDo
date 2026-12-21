@@ -1,5 +1,5 @@
 import type React from "react";
-import { Search, Settings, Tag, Trophy } from "lucide-react";
+import { ChartColumn, NotebookPen, Search, Settings, Tag, Trophy } from "lucide-react";
 import type { MobileTab } from "../../app/mobileNav";
 import { ProjectItem } from "../../components/ProjectItem";
 import { SidebarItem } from "../../components/SidebarItem";
@@ -19,6 +19,10 @@ export type MobileBrowseProps = {
   onSync?: () => void;
   /** The 「生産性」 row right under the sync row (M-19). */
   onOpenProductivity?: () => void;
+  /** The 「分析」 row right under 「生産性」 (M-22). */
+  onOpenAnalysis?: () => void;
+  /** The 「日報」 row right under 「分析」 (M-25). */
+  onOpenJournal?: () => void;
   onOpenProject?: (name: string) => void;
   onOpenLabels?: () => void;
   onSearch?: () => void;
@@ -55,6 +59,8 @@ export function MobileBrowse(p: MobileBrowseProps) {
           <SyncStatus state={p.syncState} lastSyncedAt={p.lastSyncedAt} onClick={p.onSync} offText={p.syncOffText} errorText={p.syncErrorText} />
         </div>
         <SidebarItem mobile icon={Trophy} label="生産性" onClick={p.onOpenProductivity} />
+        <SidebarItem mobile icon={ChartColumn} label="分析" onClick={p.onOpenAnalysis} />
+        <SidebarItem mobile icon={NotebookPen} label="日報" onClick={p.onOpenJournal} />
         <h2 style={{ margin: "16px 0 4px", fontSize: 15, lineHeight: "20px", fontWeight: 700, color: "var(--color-text-primary)" }}>マイプロジェクト</h2>
         {p.projects
           .filter((x) => !x.inbox)
