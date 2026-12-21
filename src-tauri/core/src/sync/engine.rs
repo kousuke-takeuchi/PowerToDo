@@ -2038,9 +2038,10 @@ impl SyncEngine {
 }
 
 impl SyncEngine {
-    /// The pass of one log folder (the completion log, the summaries): like
-    /// [`Self::sync_comments`], without the project gate. Files are merged as text by line id (a
-    /// line this version cannot read is kept as written) and written to both sides. They are never
+    /// The pass of one log folder (the completion log, the summaries, the daily report): like
+    /// [`Self::sync_comments`], without the project gate. A file changed on one side only is
+    /// copied as it is; a file changed on both sides is merged as text by line id (a line this
+    /// version cannot read is kept as written) and written to both sides. They are never
     /// archived: a file gone from one side is copied again from the other. Records live in `state`
     /// under `<folder>/<leaf>`. A file that fails is reported and left for the next run; refused
     /// credentials or no network stop the run.
@@ -2113,10 +2114,12 @@ impl SyncEngine {
                         Ok(Some(false))
                     }
                     // A file gone locally is copied down again (never archived on the target).
+                    // Only the other side changed: its copy is taken as it is (a journal line
+                    // id changes on every save, so merging would bring the old line back).
                     Action::Download(_) | Action::ArchiveRemote(_) => {
                         let r = r.expect("a download has a remote file");
                         let bytes = backend.download(r).await?;
-                        write_merged_lines(host, &path, &bytes)
+                        write_log_download(host, &path, &bytes, l.map(|l| l.hash.as_str()))
                             .map_err(|e| BackendError::Other(e.to_string()))?;
                         put_record(state, key(&name), r, sha256_hex(&bytes));
                         Ok(Some(true))
@@ -2457,6 +2460,35 @@ fn write_merged_lines(
     let _store = host.lock_store();
     let bytes = match std::fs::read(path) {
         Ok(current) if current == incoming => return Ok(()),
+        Ok(current) => crate::store::comments::merge(
+            &String::from_utf8_lossy(&current),
+            &String::from_utf8_lossy(incoming),
+        )
+        .into_bytes(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => incoming.to_vec(),
+        Err(e) => return Err(e.into()),
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::store::paths::write_atomic(path, &bytes)
+}
+
+/// Writes a log file downloaded because only the remote side changed: the remote bytes replace the
+/// local copy exactly. `listed` is the local hash the run listed (`None` when there was no local
+/// file). If the app wrote the file while the run was away (its content no longer matches the
+/// listing), the lines are merged instead, as in [`write_merged_lines`], and the record (which
+/// keeps the remote content's hash) makes the next run upload the merged copy.
+fn write_log_download(
+    host: &dyn SyncHost,
+    path: &Path,
+    incoming: &[u8],
+    listed: Option<&str>,
+) -> crate::error::AppResult<()> {
+    let _store = host.lock_store();
+    let bytes = match std::fs::read(path) {
+        Ok(current) if current == incoming => return Ok(()),
+        Ok(current) if listed == Some(sha256_hex(&current).as_str()) => incoming.to_vec(),
         Ok(current) => crate::store::comments::merge(
             &String::from_utf8_lossy(&current),
             &String::from_utf8_lossy(incoming),
@@ -3975,6 +4007,31 @@ mod tests {
         a.sync().await;
         assert_eq!(journal_of(&a, "dev-a.jsonl"), [journal_line()]);
         assert!(idle(&a.sync().await) && idle(&b.sync().await));
+    }
+
+    /// A journal line id changes on every save (`date@newest-at`): the device that only reads the
+    /// file takes the new copy as it is, never merging its old line back in.
+    #[tokio::test]
+    async fn a_rewritten_journal_file_replaces_the_old_copy() {
+        let at = |s: &str| {
+            format!(
+                r#"{{"id":"2026-12-21@{s}","date":"2026-12-21","device":"dev-a","learned":"{s}","at":{{"learned":"2026-12-21T21:00:00+09:00"}}}}"#
+            )
+        };
+        let remote = backend();
+        let (a, b) = two_pcs(&remote).await;
+        put_journal(&a, "dev-a.jsonl", &[at("1")]);
+        a.sync().await;
+        b.sync().await;
+        assert_eq!(journal_of(&b, "dev-a.jsonl"), [at("1")]);
+        put_journal(&a, "dev-a.jsonl", &[at("2")]);
+        a.sync().await;
+        b.sync().await;
+        a.sync().await;
+        b.sync().await;
+        assert!(idle(&a.sync().await) && idle(&b.sync().await));
+        assert_eq!(journal_of(&a, "dev-a.jsonl"), [at("2")]);
+        assert_eq!(journal_of(&b, "dev-a.jsonl"), [at("2")]);
     }
 
     #[tokio::test]
