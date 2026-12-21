@@ -181,6 +181,10 @@ async fn initialize_and_list_tools() {
         "read_doc",
         "create_doc",
         "update_doc",
+        "get_daily_report",
+        "list_daily_reports",
+        "update_daily_report",
+        "add_daily_report_items",
     ];
     want.sort();
     assert_eq!(names, want);
@@ -193,7 +197,9 @@ async fn initialize_and_list_tools() {
         let a = &t["annotations"];
         match name {
             "list_projects" | "list_tasks" | "search_tasks" | "get_task" | "list_docs"
-            | "read_doc" => assert_eq!(a["readOnlyHint"], true, "{name}"),
+            | "read_doc" | "get_daily_report" | "list_daily_reports" => {
+                assert_eq!(a["readOnlyHint"], true, "{name}")
+            }
             _ => {
                 assert_eq!(a["destructiveHint"], true, "{name}");
                 assert_eq!(a["readOnlyHint"], false, "{name}");
@@ -217,6 +223,18 @@ async fn initialize_and_list_tools() {
             "update_task.{field}: {f}"
         );
     }
+    let ar = tools
+        .iter()
+        .find(|t| t["name"] == "add_daily_report_items")
+        .unwrap();
+    let mut lists = collect_enum(&ar["inputSchema"], &ar["inputSchema"]["properties"]["list"]);
+    lists.sort();
+    assert_eq!(lists, ["concerns", "consult", "notes"]);
+    let ur = tools
+        .iter()
+        .find(|t| t["name"] == "update_daily_report")
+        .unwrap();
+    assert!(ur["inputSchema"]["properties"]["clear"].is_object());
 }
 
 #[tokio::test]
@@ -246,4 +264,50 @@ async fn unknown_task_is_a_tool_error() {
         .await;
     assert_eq!(r["isError"], true);
     assert!(text(&r).contains("見つかりません"));
+}
+
+#[tokio::test]
+async fn a_daily_report_written_by_a_tool_reads_back() {
+    let s = start().await;
+    let r = s
+        .call(
+            "update_daily_report",
+            json!({"date": "2026-12-10", "rating": 4, "learned": "わかった"}),
+        )
+        .await;
+    assert_ne!(r["isError"], true, "{r}");
+    let r = s
+        .call(
+            "add_daily_report_items",
+            json!({"date": "2026-12-10", "list": "notes", "items": ["a", "b"]}),
+        )
+        .await;
+    assert_ne!(r["isError"], true, "{r}");
+
+    let r = s
+        .call("get_daily_report", json!({"date": "2026-12-10"}))
+        .await;
+    let v: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(v["report"]["rating"], 4);
+    assert_eq!(v["report"]["notes"], json!(["a", "b"]));
+    assert_eq!(v["report"]["learned"], "わかった");
+    assert!(v["auto"]["tomorrow"].is_array());
+
+    let r = s
+        .call(
+            "list_daily_reports",
+            json!({"from": "2026-12-01", "to": "2026-12-31"}),
+        )
+        .await;
+    let v: Value = serde_json::from_str(text(&r)).unwrap();
+    assert_eq!(v[0]["date"], "2026-12-10");
+    assert_eq!(v[0]["notes"], 2);
+    assert_eq!(v[0]["learnedFirstLine"], "わかった");
+
+    let r = s
+        .call("get_daily_report", json!({"date": "2026-12-11"}))
+        .await;
+    assert_eq!(r["isError"], true);
+    assert!(text(&r).contains("先の日"));
+    assert_eq!(s.rec.0.load(Ordering::SeqCst), 2);
 }

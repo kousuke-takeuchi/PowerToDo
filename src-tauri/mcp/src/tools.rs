@@ -12,7 +12,9 @@ use rmcp::{ErrorData, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::service::{AddTask, Service, TaskChanges, TaskQuery, TaskViewKind};
+use crate::service::{
+    AddTask, ReportChanges, ReportList, Service, TaskChanges, TaskQuery, TaskViewKind,
+};
 
 #[derive(Clone)]
 pub struct PowerToDoTools {
@@ -200,6 +202,63 @@ pub struct UpdateDocParams {
     /// 新しい本文 (全体を置き換える)。title と body のどちらかは要る。
     #[serde(default)]
     pub body: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DailyReportRef {
+    /// 日付 (YYYY-MM-DD)。今日より後の日は使えない。
+    pub date: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListDailyReportsParams {
+    /// 期間の最初の日 (YYYY-MM-DD)。
+    pub from: String,
+    /// 期間の最後の日 (YYYY-MM-DD)。
+    pub to: String,
+    /// このタグが付いた日だけを返す。
+    #[serde(default)]
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UpdateDailyReportParams {
+    /// 日付 (YYYY-MM-DD)。今日より後の日は使えない。
+    pub date: String,
+    /// 評価 (1〜5)。
+    #[serde(default)]
+    pub rating: Option<u8>,
+    /// タグ (いまのタグをこの一覧で置き換える)。
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// 作業メモ (いまの一覧を置き換える)。
+    #[serde(default)]
+    pub notes: Option<Vec<String>>,
+    /// 相談したいこと (いまの一覧を置き換える)。
+    #[serde(default)]
+    pub consult: Option<Vec<String>>,
+    /// 懸念点 (いまの一覧を置き換える)。
+    #[serde(default)]
+    pub concerns: Option<Vec<String>>,
+    /// わかったこと。
+    #[serde(default)]
+    pub learned: Option<String>,
+    /// 明日へのメモ。
+    #[serde(default)]
+    pub tomorrow_note: Option<String>,
+    /// 空にする欄。rating、tags、notes、consult、concerns、learned、tomorrow_note のどれか。
+    #[serde(default)]
+    pub clear: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddDailyReportItemsParams {
+    /// 日付 (YYYY-MM-DD)。今日より後の日は使えない。
+    pub date: String,
+    /// 足す先の一覧。notes (作業メモ)、consult (相談したいこと)、concerns (懸念点)。
+    pub list: ReportList,
+    /// 足す項目。一覧の最後に、この順で入る。
+    pub items: Vec<String>,
 }
 
 pub(crate) fn kind_of(e: &AppError) -> String {
@@ -490,12 +549,88 @@ impl PowerToDoTools {
         })
         .await
     }
+
+    #[tool(
+        name = "get_daily_report",
+        title = "日報を読む",
+        description = "その日の日報を返します。report は手で書いた欄 (rating 評価、tags タグ、notes 作業メモ、consult 相談したいこと、concerns 懸念点、learned わかったこと、tomorrowNote 明日へのメモ) で、すべての端末の分を合わせた値です。auto は自動の部分 (done その日に完了したタスク、points カルマの点、tomorrow 次の日が期限のタスク)、health はその日のヘルスケアです。カレンダーの予定は含みません。",
+        annotations(title = "日報を読む", read_only_hint = true)
+    )]
+    async fn get_daily_report(
+        &self,
+        Parameters(p): Parameters<DailyReportRef>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("get_daily_report", move |s| s.get_daily_report(&p.date))
+            .await
+    }
+
+    #[tool(
+        name = "list_daily_reports",
+        title = "日報の一覧",
+        description = "期間 (from から to まで) に書いた日報を、新しい日から返します。日付、評価、タグ、各一覧の件数 (notes、consult、concerns)、わかったことの最初の行が入ります。tag で絞れます。",
+        annotations(title = "日報の一覧", read_only_hint = true)
+    )]
+    async fn list_daily_reports(
+        &self,
+        Parameters(p): Parameters<ListDailyReportsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("list_daily_reports", move |s| {
+            s.list_daily_reports(&p.from, &p.to, p.tag.as_deref())
+        })
+        .await
+    }
+
+    #[tool(
+        name = "update_daily_report",
+        title = "日報を直す",
+        description = "日報の欄を書き換えます。渡した欄だけが変わります。一覧の欄 (tags、notes、consult、concerns) は丸ごと置き換わるので、項目を足すだけなら add_daily_report_items を使ってください。欄を空にするときは clear に名前を入れます。rating は 1〜5。",
+        annotations(title = "日報を直す", read_only_hint = false, destructive_hint = true)
+    )]
+    async fn update_daily_report(
+        &self,
+        Parameters(p): Parameters<UpdateDailyReportParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let changes = ReportChanges {
+            rating: p.rating,
+            tags: p.tags,
+            notes: p.notes,
+            consult: p.consult,
+            concerns: p.concerns,
+            learned: p.learned,
+            tomorrow_note: p.tomorrow_note,
+            clear: p.clear,
+        };
+        self.run("update_daily_report", move |s| {
+            s.update_daily_report(&p.date, changes)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "add_daily_report_items",
+        title = "日報に項目を足す",
+        description = "日報の一覧 (notes 作業メモ、consult 相談したいこと、concerns 懸念点) の最後に項目を足します。ほかの端末で書いた項目は残ります。空の項目は無視します。",
+        annotations(
+            title = "日報に項目を足す",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn add_daily_report_items(
+        &self,
+        Parameters(p): Parameters<AddDailyReportItemsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("add_daily_report_items", move |s| {
+            s.add_daily_report_items(&p.date, p.list, &p.items)
+        })
+        .await
+    }
 }
 
 #[tool_handler(
     router = self.tool_router,
     name = "powertodo",
-    instructions = "PowerToDo のタスクとドキュメントを読み書きします。日付は YYYY-MM-DD、時刻は HH:MM。タスクは project と no で指します。"
+    instructions = "PowerToDo のタスク、ドキュメント、日報を読み書きします。日付は YYYY-MM-DD、時刻は HH:MM。タスクは project と no で指します。日報は date で指し、今日より後の日は使えません。"
 )]
 impl ServerHandler for PowerToDoTools {}
 
