@@ -41,6 +41,15 @@ export function rowsAfterReload(rows: string[], items: string[]): string[] {
   return tidy.length === items.length && tidy.every((t, i) => t === items[i]) ? rows : items;
 }
 
+/**
+ * The text a note field shows after its value was reloaded: its own text while it trims to the
+ * reloaded value (the server trims, so a typed trailing line break or space survives), the
+ * reloaded value when it really changed.
+ */
+export function textAfterReload(local: string, server: string): string {
+  return local.trim() === server ? local : server;
+}
+
 export function moveItem(items: string[], index: number, delta: -1 | 1): string[] {
   const to = index + delta;
   if (to < 0 || to >= items.length) return items;

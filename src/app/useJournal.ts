@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { onActivityChanged, onJournalChanged, onMetricsChanged } from "../api/events";
 import type { HealthDay, JournalAuto, JournalDay, JournalPatch } from "../types/model";
 import { eventsOn } from "./calendarEvents";
-import { applyPatch, emptyDay, PatchQueue } from "./journal";
+import { applyPatch, emptyDay, PatchQueue, textAfterReload } from "./journal";
 import { useCalendarEventsBetween } from "./useCalendarEvents";
 
 const SAVE_MS = 1000;
@@ -38,7 +38,13 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
       setDays(all);
       // keep text typed since the last autosave on top of the server copy
       const d = dateRef.current;
-      setDay(applyPatch(all.find((x) => x.date === d) ?? emptyDay(d), queue.current.peek(d)));
+      const next = applyPatch(all.find((x) => x.date === d) ?? emptyDay(d), queue.current.peek(d));
+      // the server trims the notes: text that trims to the reloaded value keeps its spaces and line breaks
+      setDay((prev) =>
+        prev.date === d
+          ? { ...next, learned: textAfterReload(prev.learned, next.learned), tomorrowNote: textAfterReload(prev.tomorrowNote, next.tomorrowNote) }
+          : next,
+      );
     } catch (e) {
       onErrorRef.current(e);
     }

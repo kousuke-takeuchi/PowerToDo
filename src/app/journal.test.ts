@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rowsAfterReload, dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
+import { rowsAfterReload, textAfterReload, dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
 
 const day = (date: string, over: Partial<ReturnType<typeof emptyDay>> = {}) => ({ ...emptyDay(date), ...over });
 
@@ -153,4 +153,12 @@ test("rowsAfterReload keeps typed rows and replaces them only when the items rea
   assert.deepEqual(rowsAfterReload(["", "a"], ["a"]), ["", "a"]);
   assert.deepEqual(rowsAfterReload(["a"], ["a", "c"]), ["a", "c"]); // another device changed them
   assert.deepEqual(rowsAfterReload(["a", ""], []), []);
+});
+
+test("textAfterReload keeps typed spaces and line breaks the server trimmed", () => {
+  assert.equal(textAfterReload("a\n", "a"), "a\n"); // a trailing Enter survives the save
+  assert.equal(textAfterReload("  a b ", "a b"), "  a b ");
+  assert.equal(textAfterReload("\n", ""), "\n");
+  assert.equal(textAfterReload("a\n", "a\nb"), "a\nb"); // another device changed it
+  assert.equal(textAfterReload("a", ""), "");
 });
