@@ -108,7 +108,7 @@ export const M05: Story = {
 
 export const M06: Story = {
   name: "M-06 閲覧",
-  render: () => <MobileBrowse projects={projects} counts={counts} syncState="synced" lastSyncedAt="2 分前" today={TODAY} />,
+  render: () => <MobileBrowse projects={projects} counts={counts} syncState="synced" lastSyncedAt="2 分前" today={TODAY} onOpenJournal={() => {}} />,
 };
 
 export const M07: Story = {

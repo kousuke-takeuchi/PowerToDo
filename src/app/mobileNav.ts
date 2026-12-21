@@ -12,7 +12,9 @@ export type BrowseScreen =
   | { kind: "calendar"; project: string; section: string | null }
   /** A project's gantt (spec 2026-11-30), all of its tasks or one section's. */
   | { kind: "gantt"; project: string; section: string | null }
-  | { kind: "doc"; project: string; id: string };
+  | { kind: "doc"; project: string; id: string }
+  /** The daily report (spec 日報). */
+  | { kind: "journal" };
 export type MobileNav = { tab: MobileTab; browse: BrowseScreen[] };
 export type NavAction =
   | { type: "tab"; tab: MobileTab }

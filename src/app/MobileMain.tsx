@@ -58,6 +58,8 @@ import { useSettingsPanes } from "./useSettingsPanes";
 import { ViewOptionsCtx, useView, useViewOptionsStore } from "./view/ViewOptionsContext";
 import { VIEW_SHEET_FORM, ViewSheet } from "../views/mobile/ViewSheet";
 import { CalendarSheetHost } from "../views/mobile/CalendarSheetHost";
+import { MobileDailyReport } from "../views/mobile/MobileDailyReport";
+import { useJournal } from "./useJournal";
 import { MobileDoc, MobileDocsList } from "../views/mobile/MobileDocs";
 import { DetailSheet } from "../views/mobile/DetailSheet";
 import { ScreenStack } from "../views/mobile/ScreenStack";
@@ -90,6 +92,30 @@ type SheetState = { kind: "menu" | "date" | "priority" | "move"; task: Task } | 
  * iPhone の通常画面 (仕様 §4): 下部タブ (今日 / 近日 / 検索 / 一覧) + ドロワー + プロジェクト / ラベルの画面 + タスク詳細。
  * デスクトップの Main と同じフックにつなぐ。「一覧」のタブはドロワーを開き、選んだ受信トレイ / プロジェクト / ラベルを本文に出す。
  */
+/** The 日報 screen of the iPhone app: the page (M-25) on top of `useJournal`'s state and autosave. */
+function MobileJournalScreen({ today, banner, onBack, onTabChange, onError }: { today: string; banner: React.ReactNode; onBack: () => void; onTabChange: (t: MobileTab) => void; onError: (e: unknown) => void }) {
+  const j = useJournal(today, onError);
+  return (
+    <MobileDailyReport
+      today={today}
+      date={j.date}
+      day={j.day}
+      days={j.days}
+      auto={j.auto}
+      autoFailed={j.autoFailed}
+      health={j.health}
+      events={j.events}
+      tomorrowEvents={j.tomorrowEvents}
+      onDate={j.setDate}
+      onSave={j.save}
+      onBlur={() => void j.flush()}
+      banner={banner}
+      onBack={onBack}
+      onTabChange={onTabChange}
+    />
+  );
+}
+
 export function MobileMain(props: { app: AppStateDto; syncConflicts: SyncConflicts }) {
   // The drawer (spec 2026-11-22 §4): the tab screens' top bars read the opener from context.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -534,7 +560,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         ? { kind: "project", name: screen.project }
         : screen.kind === "label"
           ? { kind: "labels" }
-          : screen.kind === "browse"
+          : screen.kind === "browse" || screen.kind === "journal"
             ? undefined
             : { kind: screen.kind };
   // 表示のシート (右上の「…」): Today / Upcoming.
@@ -1116,6 +1142,7 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         onSync={headerSync}
         onOpenProductivity={() => setProductivityOpen(true)}
         onOpenAnalysis={() => setAnalysisOpen(true)}
+        onOpenJournal={() => push({ kind: "journal" })}
         onOpenProject={(name) => push({ kind: "project", name })}
         onOpenLabels={() => push({ kind: "labels" })}
         onSearch={() => push({ kind: "search" })}
@@ -1145,6 +1172,9 @@ function MobileScreens({ app, syncConflicts, drawerOpen, setDrawerOpen, calendar
         }
               />
     );
+  }
+  if (screen.kind === "journal") {
+    return <MobileJournalScreen today={today} banner={banner} onBack={back} onTabChange={goTab} onError={showError} />;
   }
   if (screen.kind === "docs") {
     return (

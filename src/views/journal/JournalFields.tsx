@@ -107,7 +107,8 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (v: 
 
 const bullet: React.CSSProperties = { width: 5, height: 5, borderRadius: 3, background: LABEL_GREY, flexShrink: 0 };
 
-export function ListField({ label, items, addLabel, onChange, onBlur }: { label: string; items: string[]; addLabel: string; onChange: (v: string[]) => void; onBlur?: () => void }) {
+/** `mobile`: 16 px so iPhone does not zoom on focus. */
+export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: { label: string; items: string[]; addLabel: string; onChange: (v: string[]) => void; onBlur?: () => void; mobile?: boolean }) {
   const [rows, setRows] = useState<string[]>(items);
   const [menu, setMenu] = useState<number | null>(null);
   const [near, setNear] = useState<number | null>(null);
@@ -178,7 +179,7 @@ export function ListField({ label, items, addLabel, onChange, onBlur }: { label:
                 addAfter(i);
               }
             }}
-            style={{ ...font, flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "var(--color-text-primary)", fontSize: 14, lineHeight: 1.5, padding: "3px 0" }}
+            style={{ ...font, flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "var(--color-text-primary)", fontSize: mobile ? 16 : 14, lineHeight: 1.5, padding: "3px 0" }}
           />
           <button
             type="button"
@@ -359,7 +360,7 @@ export function EventList({ events }: { events: ShownEvent[] }) {
 const card: React.CSSProperties = { border: "1px solid var(--color-border)", borderRadius: 10, padding: "14px 16px", marginBottom: 16 };
 
 /** The health card: karma points and the day's health values. Nothing when all are missing. */
-export function HealthBlock({ health, points }: { health: HealthDay | null; points: number | null }) {
+export function HealthBlock({ health, points, plain }: { health: HealthDay | null; points: number | null; plain?: boolean }) {
   const rows: [string, string][] = [];
   if (points !== null) rows.push(["カルマの点", `${points >= 0 ? "+" : ""}${points}`]);
   let hasHealth = false;
@@ -383,7 +384,7 @@ export function HealthBlock({ health, points }: { health: HealthDay | null; poin
   }
   if (rows.length === 0) return null;
   return (
-    <div style={card}>
+    <div style={plain ? { padding: "12px 0" } : card}>
       <AutoLabel>ヘルスケアと点数</AutoLabel>
       {rows.map(([k, v]) => (
         <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, padding: "6px 0", borderBottom: "1px solid var(--color-border)" }}>
