@@ -209,9 +209,13 @@ fn file_of(paths: &Paths, device: &str) -> std::path::PathBuf {
 /// The line written for one day of this device: unknown keys of the newest old line, then the fields.
 fn to_line(date: NaiveDate, device: &str, base: Map<String, Value>, fields: &Fields) -> String {
     let mut obj = base;
-    let mut at = Map::new();
+    // Keep what this save does not replace: stamps of unknown keys, and known fields that
+    // could not be read or have no stamp.
+    let mut at = match obj.remove("at") {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
     for f in Field::ALL {
-        obj.remove(f.key());
         if let Some(s) = fields.get(&f) {
             obj.insert(f.key().to_string(), s.value.clone());
             at.insert(f.key().to_string(), Value::from(s.at.to_rfc3339()));
@@ -237,7 +241,11 @@ pub fn write_journal(
     now: DateTime<FixedOffset>,
 ) -> AppResult<bool> {
     let path = file_of(paths, device);
-    let old_bytes = std::fs::read(&path).unwrap_or_default();
+    let old_bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
     let mut unreadable: Vec<String> = Vec::new();
     let mut days: BTreeMap<NaiveDate, (Map<String, Value>, Fields)> = BTreeMap::new();
     for line in old_bytes.split(|b| *b == b'\n') {
@@ -259,10 +267,12 @@ pub fn write_journal(
         .filter(|d| *d == date)
         .count()
         > 1;
+    // What readers see today, over every device: a value already shown needs no new stamp.
+    let merged = read_all(paths)?.remove(&date).unwrap_or_default();
     let entry = days.entry(date).or_insert_with(|| (Map::new(), Fields::new()));
     let mut changed = had_duplicate;
     for (f, v) in &patch.0 {
-        if entry.1.get(f).is_some_and(|s| &s.value == v) {
+        if merged.get(f).is_some_and(|s| &s.value == v) {
             continue;
         }
         entry.1.insert(*f, Stamped { at: now, device: device.to_string(), value: v.clone() });
@@ -274,6 +284,8 @@ pub fn write_journal(
     let mut text: String = unreadable.iter().map(|l| format!("{l}\n")).collect();
     for (d, (obj, fields)) in days {
         if fields.is_empty() {
+            // Nothing this version understands: keep the line as it was written.
+            text.push_str(&(serde_json::to_string(&obj).expect("a JSON object always serializes") + "\n"));
             continue;
         }
         text.push_str(&to_line(d, device, obj, &fields));
@@ -288,13 +300,13 @@ pub fn write_journal(
     Ok(true)
 }
 
-/// Every device's days, merged field by field, sorted by date. Days with no field are left out.
-pub fn read_journal(paths: &Paths) -> AppResult<Vec<JournalDay>> {
+/// Every device's fields per date, the newest per field.
+fn read_all(paths: &Paths) -> AppResult<BTreeMap<NaiveDate, Fields>> {
     let dir = paths.journal_dir();
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
     let mut by_date: BTreeMap<NaiveDate, Fields> = BTreeMap::new();
+    if !dir.is_dir() {
+        return Ok(by_date);
+    }
     for item in std::fs::read_dir(&dir)? {
         let path = item?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -312,6 +324,12 @@ pub fn read_journal(paths: &Paths) -> AppResult<Vec<JournalDay>> {
             }
         }
     }
+    Ok(by_date)
+}
+
+/// Every device's days, merged field by field, sorted by date. Days with no field are left out.
+pub fn read_journal(paths: &Paths) -> AppResult<Vec<JournalDay>> {
+    let by_date = read_all(paths)?;
     Ok(by_date
         .into_iter()
         .map(|(date, fields)| {
@@ -453,5 +471,70 @@ mod tests {
         let p = patch(json!({"notes": ["  a  ", "", " "], "learned": "  b \n"}));
         assert_eq!(p.0[&Field::Notes], json!(["a"]));
         assert_eq!(p.0[&Field::Learned], json!("b"));
+    }
+
+    #[test]
+    fn reverting_to_an_older_value_after_another_device_wins_is_saved() {
+        let (_g, p) = paths();
+        write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"learned": "x"})), t("2026-12-21T20:00:00+09:00")).unwrap();
+        write_journal(&p, "iphone-1", d("2026-12-21"), &patch(json!({"learned": "y"})), t("2026-12-21T21:00:00+09:00")).unwrap();
+        assert_eq!(day(&p, "2026-12-21").learned, "y");
+        let changed = write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"learned": "x"})), t("2026-12-21T22:00:00+09:00")).unwrap();
+        assert!(changed);
+        assert_eq!(day(&p, "2026-12-21").learned, "x");
+    }
+
+    fn seed(p: &Paths, text: &str) -> std::path::PathBuf {
+        std::fs::create_dir_all(p.journal_dir()).unwrap();
+        let file = p.journal_dir().join("mac-1.jsonl");
+        std::fs::write(&file, text).unwrap();
+        file
+    }
+
+    #[test]
+    fn rewrite_keeps_the_stamps_of_unknown_keys() {
+        let (_g, p) = paths();
+        let file = seed(&p, "{\"date\":\"2026-12-20\",\"device\":\"mac-1\",\"learned\":\"x\",\"zzz\":1,\"at\":{\"learned\":\"2026-12-20T20:00:00+09:00\",\"zzz\":\"2026-12-20T20:05:00+09:00\"}}\n");
+        write_journal(&p, "mac-1", d("2026-12-20"), &patch(json!({"rating": 5})), t("2026-12-20T21:00:00+09:00")).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"zzz\":\"2026-12-20T20:05:00+09:00\""), "{text}");
+    }
+
+    #[test]
+    fn rewrite_keeps_a_line_with_only_unknown_fields() {
+        let (_g, p) = paths();
+        let file = seed(&p, "{\"date\":\"2026-12-20\",\"device\":\"mac-1\",\"mood\":3,\"at\":{\"mood\":\"2026-12-20T20:00:00+09:00\"}}\n");
+        write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"rating": 4})), t("2026-12-21T21:00:00+09:00")).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"mood\":3"), "{text}");
+        assert!(text.contains("\"mood\":\"2026-12-20T20:00:00+09:00\""), "{text}");
+    }
+
+    #[test]
+    fn rewrite_keeps_known_fields_that_are_unreadable_or_unstamped() {
+        let (_g, p) = paths();
+        let file = seed(&p, "{\"date\":\"2026-12-20\",\"device\":\"mac-1\",\"rating\":9,\"tags\":[\"a\"],\"learned\":\"x\",\"at\":{\"rating\":\"2026-12-20T20:00:00+09:00\",\"learned\":\"2026-12-20T20:00:00+09:00\"}}\n");
+        write_journal(&p, "mac-1", d("2026-12-20"), &patch(json!({"notes": ["n"]})), t("2026-12-20T21:00:00+09:00")).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"rating\":9"), "{text}");
+        assert!(text.contains("\"rating\":\"2026-12-20T20:00:00+09:00\""), "{text}");
+        assert!(text.contains("\"tags\":[\"a\"]"), "{text}");
+        // A save that replaces the field wins over the kept value.
+        write_journal(&p, "mac-1", d("2026-12-20"), &patch(json!({"rating": 2})), t("2026-12-20T22:00:00+09:00")).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("\"rating\":2"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_own_file_is_an_error_and_is_not_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_g, p) = paths();
+        let file = seed(&p, "{\"date\":\"2026-12-20\",\"device\":\"mac-1\",\"learned\":\"x\",\"at\":{\"learned\":\"2026-12-20T20:00:00+09:00\"}}\n");
+        let before = std::fs::read(&file).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let r = write_journal(&p, "mac-1", d("2026-12-21"), &patch(json!({"rating": 4})), t("2026-12-21T21:00:00+09:00"));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(r.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 }
