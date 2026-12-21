@@ -1,4 +1,4 @@
-mcp_version: "0.1.0"
+mcp_version: "0.2.0"
 mcp_listen: "127.0.0.1:8787"
 mcp_author: "Claude"
 mcp_timezone: "Asia/Tokyo"
