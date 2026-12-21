@@ -112,7 +112,7 @@ export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: 
   const [rows, setRows] = useState<string[]>(items);
   const [menu, setMenu] = useState<number | null>(null);
   const [near, setNear] = useState<number | null>(null);
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const inputs = useRef<(HTMLTextAreaElement | null)[]>([]);
   const focusNext = useRef<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
@@ -120,6 +120,14 @@ export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: 
   useEffect(() => {
     setRows((r) => rowsAfterReload(r, items));
   }, [items]);
+  // Each row grows with its text (like NoteField); a width change (rotation) re-measures.
+  useLayoutEffect(() => {
+    for (const el of inputs.current) {
+      if (!el) continue;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  });
   useEffect(() => {
     if (focusNext.current !== null) {
       inputs.current[focusNext.current]?.focus();
@@ -161,16 +169,17 @@ export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: 
           key={i}
           onMouseEnter={() => setNear(i)}
           onMouseLeave={() => setNear((n) => (n === i ? null : n))}
-          style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: "2px 0" }}
+          style={{ position: "relative", display: "flex", alignItems: "flex-start", gap: 8, padding: "2px 0" }}
         >
-          <span style={bullet} />
-          <input
+          <span style={{ ...bullet, marginTop: mobile ? 12 : 11 }} />
+          <textarea
+            rows={1}
             ref={(el) => {
               inputs.current[i] = el;
             }}
             aria-label={label}
             value={text}
-            onChange={(e) => edit(i, e.target.value)}
+            onChange={(e) => edit(i, e.target.value.replace(/\n/g, ""))}
             onFocus={() => setNear(i)}
             onBlur={onBlur}
             onKeyDown={(e) => {
@@ -179,7 +188,7 @@ export function ListField({ label, items, addLabel, onChange, onBlur, mobile }: 
                 addAfter(i);
               }
             }}
-            style={{ ...font, flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "var(--color-text-primary)", fontSize: mobile ? 16 : 14, lineHeight: 1.5, padding: "3px 0" }}
+            style={{ ...font, flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent", color: "var(--color-text-primary)", fontSize: mobile ? 16 : 14, lineHeight: 1.5, padding: "3px 0", resize: "none", overflow: "hidden", display: "block", boxSizing: "border-box" }}
           />
           <button
             type="button"

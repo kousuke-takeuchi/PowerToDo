@@ -88,10 +88,6 @@ const QA_PICKER_TITLE: Record<"reminder" | InsertKind, string> = { reminder: "�
 /** 開いている下部シート。状態はここ (画面の子ではなく MobileMain) に持つ: 一覧の再読み込みや画面の差し替えで失わない。 */
 type SheetState = { kind: "menu" | "date" | "priority" | "move"; task: Task } | { kind: "reschedule" } | null;
 
-/**
- * iPhone の通常画面 (仕様 §4): 下部タブ (今日 / 近日 / 検索 / 一覧) + ドロワー + プロジェクト / ラベルの画面 + タスク詳細。
- * デスクトップの Main と同じフックにつなぐ。「一覧」のタブはドロワーを開き、選んだ受信トレイ / プロジェクト / ラベルを本文に出す。
- */
 /** The 日報 screen of the iPhone app: the page (M-25) on top of `useJournal`'s state and autosave. */
 function MobileJournalScreen({ today, banner, onBack, onTabChange, onError }: { today: string; banner: React.ReactNode; onBack: () => void; onTabChange: (t: MobileTab) => void; onError: (e: unknown) => void }) {
   const j = useJournal(today, onError);
@@ -116,6 +112,10 @@ function MobileJournalScreen({ today, banner, onBack, onTabChange, onError }: { 
   );
 }
 
+/**
+ * iPhone の通常画面 (仕様 §4): 下部タブ (今日 / 近日 / 検索 / 一覧) + ドロワー + プロジェクト / ラベルの画面 + タスク詳細。
+ * デスクトップの Main と同じフックにつなぐ。「一覧」のタブはドロワーを開き、選んだ受信トレイ / プロジェクト / ラベルを本文に出す。
+ */
 export function MobileMain(props: { app: AppStateDto; syncConflicts: SyncConflicts }) {
   // The drawer (spec 2026-11-22 §4): the tab screens' top bars read the opener from context.
   const [drawerOpen, setDrawerOpen] = useState(false);
