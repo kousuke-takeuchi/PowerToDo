@@ -1,4 +1,4 @@
-import type { JournalDay, JournalPatch } from "../types/model";
+import type { HealthDay, JournalDay, JournalPatch } from "../types/model";
 
 /** The fixed tag choices (spec 日報 §1.1). */
 export const JOURNAL_TAGS = ["集中できた", "割り込みが多い", "疲れた", "体調が悪い", "外出・移動", "会議が多い"] as const;
@@ -61,6 +61,84 @@ export function ratings(days: JournalDay[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const d of days) if (d.rating !== null) out[d.date] = d.rating;
   return out;
+}
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"] as const;
+export { WEEKDAYS };
+
+function weekdayIndex(ymd: string): number {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+/** "12月21日 (月)" */
+export function dateLabel(ymd: string): string {
+  const [, m, d] = ymd.split("-").map(Number);
+  return `${m}月${d}日 (${WEEKDAYS[weekdayIndex(ymd)]})`;
+}
+
+/** "12月21日" */
+export function monthDayLabel(ymd: string): string {
+  const [, m, d] = ymd.split("-").map(Number);
+  return `${m}月${d}日`;
+}
+
+/** "月曜日" */
+export function weekdayName(ymd: string): string {
+  return `${WEEKDAYS[weekdayIndex(ymd)]}曜日`;
+}
+
+/** The tags in the order of the fixed list, then any other tag in the order given. */
+export function orderTags(tags: string[]): string[] {
+  const known = (JOURNAL_TAGS as readonly string[]).filter((t) => tags.includes(t));
+  return [...known, ...tags.filter((t) => !(JOURNAL_TAGS as readonly string[]).includes(t))];
+}
+
+/** Adds or removes `tag`, keeping the fixed list's order (other tags last). */
+export function toggleTag(tags: string[], tag: string): string[] {
+  return orderTags(tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag]);
+}
+
+/** The tags used in `days`, in list order then others (for the filter menu). */
+export function tagsPresent(days: JournalDay[]): string[] {
+  return orderTags([...new Set(days.flatMap((d) => d.tags))]);
+}
+
+export function monthOf(ymd: string): string {
+  return ymd.slice(0, 7);
+}
+
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return t.toISOString().slice(0, 7);
+}
+
+/** The cells of a month grid, week starting on Sunday: leading nulls, then every date of the month. */
+export function monthGrid(month: string): (string | null)[] {
+  const [y, m] = month.split("-").map(Number);
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const out: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (let d = 1; d <= count; d++) out.push(`${month}-${String(d).padStart(2, "0")}`);
+  return out;
+}
+
+/** "作業メモ 2・相談 1・懸念 1": only the non-zero parts. */
+export function countsText(d: JournalDay): string {
+  const parts: string[] = [];
+  if (d.notes.length) parts.push(`作業メモ ${d.notes.length}`);
+  if (d.consult.length) parts.push(`相談 ${d.consult.length}`);
+  if (d.concerns.length) parts.push(`懸念 ${d.concerns.length}`);
+  return parts.join("・");
+}
+
+/** The sleep window in minutes from midnight of `day.date` (bed can be negative), or null without both ends. */
+export function sleepWindowOf(day: HealthDay): { bed: number; wake: number } | null {
+  const s = day.sleep;
+  if (!s?.start || !s.end) return null;
+  const from = (at: string) => (Date.parse(`${at}Z`) - Date.parse(`${day.date}T00:00:00Z`)) / 60000;
+  return { bed: from(s.start), wake: from(s.end) };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
+import { dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
 
 const day = (date: string, over: Partial<ReturnType<typeof emptyDay>> = {}) => ({ ...emptyDay(date), ...over });
 
@@ -108,4 +108,41 @@ test("later edits to a field override the in-flight value", () => {
   q.take();
   q.add("d", { learned: "ab" });
   assert.deepEqual(q.peek("d"), { learned: "ab", rating: 2 });
+});
+
+test("dateLabel and weekdayName", () => {
+  assert.equal(dateLabel("2026-12-21"), "12月21日 (月)");
+  assert.equal(weekdayName("2026-12-18"), "金曜日");
+});
+
+test("tags keep the list order and unknown tags go last", () => {
+  assert.deepEqual(orderTags(["会議が多い", "ほか", "集中できた"]), ["集中できた", "会議が多い", "ほか"]);
+  assert.deepEqual(toggleTag(["ほか", "疲れた"], "集中できた"), ["集中できた", "疲れた", "ほか"]);
+  assert.deepEqual(toggleTag(["集中できた", "ほか"], "ほか"), ["集中できた"]);
+  assert.deepEqual(tagsPresent([day("2026-12-01", { tags: ["疲れた"] }), day("2026-12-02", { tags: ["集中できた", "疲れた"] })]), ["集中できた", "疲れた"]);
+});
+
+test("monthGrid starts on Sunday", () => {
+  const g = monthGrid("2026-12"); // 2026-12-01 is a Tuesday
+  assert.equal(g.length, 2 + 31);
+  assert.deepEqual(g.slice(0, 3), [null, null, "2026-12-01"]);
+  assert.equal(g[g.length - 1], "2026-12-31");
+  assert.equal(monthGrid("2027-08")[0], "2027-08-01"); // a Sunday
+});
+
+test("shiftMonth crosses years", () => {
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+});
+
+test("countsText leaves out zero parts", () => {
+  assert.equal(countsText(day("d", { notes: ["a", "b"], consult: ["c"], concerns: ["d"] })), "作業メモ 2・相談 1・懸念 1");
+  assert.equal(countsText(day("d", { concerns: ["d", "e"] })), "懸念 2");
+  assert.equal(countsText(day("d")), "");
+});
+
+test("sleepWindowOf reads the window from midnight, bed may be negative", () => {
+  const h = { date: "2026-12-21", readAt: "", device: "x", sleep: { inBed: 0, asleep: 400, core: 0, deep: 0, rem: 0, awake: 0, start: "2026-12-20T23:35:00", end: "2026-12-21T07:15:00" } };
+  assert.deepEqual(sleepWindowOf(h), { bed: -25, wake: 435 });
+  assert.equal(sleepWindowOf({ ...h, sleep: { ...h.sleep, start: undefined } }), null);
 });

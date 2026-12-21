@@ -1,6 +1,6 @@
 import type React from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Bell, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Inbox, LayoutGrid, PanelLeftClose, Plus, Search, Trophy } from "lucide-react";
+import { Bell, CalendarCheck, CalendarDays, ChevronDown, ChevronRight, Inbox, LayoutGrid, NotebookPen, PanelLeftClose, Plus, Search, Trophy } from "lucide-react";
 import { DragCtx } from "../app/drag/DragContext";
 import { isImeKey } from "../app/keys";
 import { useEscLayer } from "../app/layers";
@@ -14,7 +14,7 @@ import type { counts } from "../mock/data";
 import type { Project } from "../types/model";
 
 export type SidebarProps = {
-  active: { kind: "inbox" | "today" | "upcoming" | "labels" | "project" | "label"; name?: string };
+  active: { kind: "inbox" | "today" | "upcoming" | "labels" | "project" | "label" | "journal"; name?: string };
   counts: typeof counts;
   projects: Project[];
   syncState: SyncState;
@@ -37,6 +37,8 @@ export type SidebarProps = {
   onSearch?: () => void;
   /** 「生産性」をクリックしたとき (渡したときだけ項目が出る)。 */
   onProductivity?: () => void;
+  /** 「日報」をクリックしたとき (渡したときだけ項目が出る)。 */
+  onJournal?: () => void;
   /** アカウント (アバター + 名前) をクリックしたとき。設定ダイアログを開き直す Story が渡す。 */
   onOpenSettings?: () => void;
   /** 渡すとマイプロジェクトの「+」が名前入力欄を開き、Enter でこれを呼ぶ (Esc で閉じる)。 */
@@ -74,6 +76,7 @@ export function Sidebar({
   onAddTask,
   onSearch,
   onProductivity,
+  onJournal,
   onOpenSettings,
   onCreateProject,
   onClose,
@@ -191,6 +194,7 @@ export function Sidebar({
 
       <nav aria-label="ナビゲーション" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {onProductivity && <SidebarItem icon={Trophy} label="生産性" onClick={onProductivity} />}
+        {onJournal && <SidebarItem icon={NotebookPen} label="日報" active={isActive("journal")} onClick={onJournal} />}
         <SidebarItem icon={Search} label="検索" onClick={onSearch} />
         <div data-drop-project={inboxName}>
           <SidebarItem
