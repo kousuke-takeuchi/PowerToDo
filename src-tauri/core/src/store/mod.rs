@@ -8,6 +8,7 @@ pub mod external;
 pub mod fired;
 pub mod calendar_link;
 pub mod journal;
+pub mod journal_auto;
 pub mod labels;
 pub mod metrics;
 pub mod paths;
