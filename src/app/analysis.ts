@@ -96,7 +96,7 @@ export function series(item: HealthItem, days: HealthDay[], buckets: Bucket[]): 
   return buckets.map((b) => average(inBucket(days, b).map((d) => dayValue(item, d))));
 }
 
-const minutesFrom = (date: string, at: string) => (Date.parse(`${at}Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000;
+export const minutesFrom = (date: string, at: string) => (Date.parse(`${at}Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000;
 
 export function sleepWindows(days: HealthDay[], buckets: Bucket[]): ({ bed: number; wake: number } | null)[] {
   return buckets.map((b) => {

@@ -1,3 +1,4 @@
+import { minutesFrom } from "./analysis.ts";
 import type { HealthDay, JournalDay, JournalPatch } from "../types/model";
 
 /** The fixed tag choices (spec 日報 §1.1). */
@@ -29,6 +30,15 @@ export function applyPatch(d: JournalDay, p: JournalPatch): JournalDay {
 
 export function tidyList(items: string[]): string[] {
   return items.map((s) => s.trim()).filter((s) => s !== "");
+}
+
+/**
+ * The rows a list field shows after its items were reloaded: its own rows while they tidy to the
+ * same items (typed text and a new empty row survive), the items when they really changed.
+ */
+export function rowsAfterReload(rows: string[], items: string[]): string[] {
+  const tidy = tidyList(rows);
+  return tidy.length === items.length && tidy.every((t, i) => t === items[i]) ? rows : items;
 }
 
 export function moveItem(items: string[], index: number, delta: -1 | 1): string[] {
@@ -137,8 +147,7 @@ export function countsText(d: JournalDay): string {
 export function sleepWindowOf(day: HealthDay): { bed: number; wake: number } | null {
   const s = day.sleep;
   if (!s?.start || !s.end) return null;
-  const from = (at: string) => (Date.parse(`${at}Z`) - Date.parse(`${day.date}T00:00:00Z`)) / 60000;
-  return { bed: from(s.start), wake: from(s.end) };
+  return { bed: minutesFrom(day.date, s.start), wake: minutesFrom(day.date, s.end) };
 }
 
 /**

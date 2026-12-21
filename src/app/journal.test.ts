@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
+import { rowsAfterReload, dateLabel, monthGrid, orderTags, shiftMonth, sleepWindowOf, tagsPresent, toggleTag, countsText, weekdayName, applyPatch, emptyDay, firstLine, isWritten, itemsAcross, moveItem, PatchQueue, ratings, stepDate, tidyList, writtenDays } from "./journal.ts";
 
 const day = (date: string, over: Partial<ReturnType<typeof emptyDay>> = {}) => ({ ...emptyDay(date), ...over });
 
@@ -145,4 +145,12 @@ test("sleepWindowOf reads the window from midnight, bed may be negative", () => 
   const h = { date: "2026-12-21", readAt: "", device: "x", sleep: { inBed: 0, asleep: 400, core: 0, deep: 0, rem: 0, awake: 0, start: "2026-12-20T23:35:00", end: "2026-12-21T07:15:00" } };
   assert.deepEqual(sleepWindowOf(h), { bed: -25, wake: 435 });
   assert.equal(sleepWindowOf({ ...h, sleep: { ...h.sleep, start: undefined } }), null);
+});
+
+test("rowsAfterReload keeps typed rows and replaces them only when the items really changed", () => {
+  assert.deepEqual(rowsAfterReload(["a ", "b"], ["a", "b"]), ["a ", "b"]); // typed text equals the reloaded items
+  assert.deepEqual(rowsAfterReload(["a", ""], ["a"]), ["a", ""]); // a new empty row survives
+  assert.deepEqual(rowsAfterReload(["", "a"], ["a"]), ["", "a"]);
+  assert.deepEqual(rowsAfterReload(["a"], ["a", "c"]), ["a", "c"]); // another device changed them
+  assert.deepEqual(rowsAfterReload(["a", ""], []), []);
 });

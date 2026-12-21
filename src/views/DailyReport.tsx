@@ -124,15 +124,15 @@ export function DailyReport(p: DailyReportProps) {
                 </Block>
                 <Block>
                   <FieldLabel>作業メモ</FieldLabel>
-                  <ListField label="作業メモ" items={p.day.notes} addLabel="作業メモを追加" onChange={(notes) => p.onSave({ notes })} />
+                  <ListField label="作業メモ" items={p.day.notes} addLabel="作業メモを追加" onChange={(notes) => p.onSave({ notes })} onBlur={p.onBlur} />
                 </Block>
                 <Block>
                   <FieldLabel>相談したいこと</FieldLabel>
-                  <ListField label="相談したいこと" items={p.day.consult} addLabel="相談したいことを追加" onChange={(consult) => p.onSave({ consult })} />
+                  <ListField label="相談したいこと" items={p.day.consult} addLabel="相談したいことを追加" onChange={(consult) => p.onSave({ consult })} onBlur={p.onBlur} />
                 </Block>
                 <Block>
                   <FieldLabel>懸念点</FieldLabel>
-                  <ListField label="懸念点" items={p.day.concerns} addLabel="懸念点を追加" onChange={(concerns) => p.onSave({ concerns })} />
+                  <ListField label="懸念点" items={p.day.concerns} addLabel="懸念点を追加" onChange={(concerns) => p.onSave({ concerns })} onBlur={p.onBlur} />
                 </Block>
                 <Block>
                   <AutoLabel>明日</AutoLabel>

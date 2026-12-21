@@ -3,7 +3,7 @@ import type React from "react";
 import { Check, ChevronLeft, ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import { dayValue, formatItem, formatWindow } from "../../app/analysis";
 import { eventTimeLabel, type ShownEvent } from "../../app/calendarEvents";
-import { JOURNAL_TAGS, moveItem, monthGrid, monthOf, orderTags, shiftMonth, sleepWindowOf, tidyList, toggleTag, WEEKDAYS } from "../../app/journal";
+import { JOURNAL_TAGS, moveItem, monthGrid, monthOf, orderTags, rowsAfterReload, shiftMonth, sleepWindowOf, tidyList, toggleTag, WEEKDAYS } from "../../app/journal";
 import type { HealthDay, JournalDoneItem } from "../../types/model";
 
 // Shared by the desktop page (D-21) and the iPhone page (M-25): the look follows D-21.html / M-25.html.
@@ -107,7 +107,7 @@ export function TagPicker({ value, onChange }: { value: string[]; onChange: (v: 
 
 const bullet: React.CSSProperties = { width: 5, height: 5, borderRadius: 3, background: LABEL_GREY, flexShrink: 0 };
 
-export function ListField({ label, items, addLabel, onChange }: { label: string; items: string[]; addLabel: string; onChange: (v: string[]) => void }) {
+export function ListField({ label, items, addLabel, onChange, onBlur }: { label: string; items: string[]; addLabel: string; onChange: (v: string[]) => void; onBlur?: () => void }) {
   const [rows, setRows] = useState<string[]>(items);
   const [menu, setMenu] = useState<number | null>(null);
   const [near, setNear] = useState<number | null>(null);
@@ -117,7 +117,7 @@ export function ListField({ label, items, addLabel, onChange }: { label: string;
 
   // Another device or date changed the items: take them (a row typed here that tidies to the same items stays).
   useEffect(() => {
-    setRows((r) => (JSON.stringify(tidyList(r)) === JSON.stringify(items) ? r : items));
+    setRows((r) => rowsAfterReload(r, items));
   }, [items]);
   useEffect(() => {
     if (focusNext.current !== null) {
@@ -139,13 +139,16 @@ export function ListField({ label, items, addLabel, onChange }: { label: string;
     };
   }, [menu]);
 
-  const commit = (next: string[]) => {
-    const tidy = tidyList(next);
-    if (JSON.stringify(tidy) !== JSON.stringify(items)) onChange(tidy);
+  const commit = (next: string[]) => onChange(tidyList(next));
+  const edit = (i: number, v: string) => {
+    const next = rows.map((x, k) => (k === i ? v : x));
+    setRows(next);
+    commit(next);
   };
-  const edit = (i: number, v: string) => setRows((r) => r.map((x, k) => (k === i ? v : x)));
   const addAfter = (i: number) => {
-    setRows((r) => [...r.slice(0, i + 1), "", ...r.slice(i + 1)]);
+    const next = [...rows.slice(0, i + 1), "", ...rows.slice(i + 1)];
+    setRows(next);
+    commit(next);
     focusNext.current = i + 1;
   };
   const menuItem: React.CSSProperties = { ...reset, display: "block", width: "100%", textAlign: "left", padding: "6px 12px", fontSize: 13 };
@@ -168,7 +171,7 @@ export function ListField({ label, items, addLabel, onChange }: { label: string;
             value={text}
             onChange={(e) => edit(i, e.target.value)}
             onFocus={() => setNear(i)}
-            onBlur={() => commit(rows)}
+            onBlur={onBlur}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -239,7 +242,9 @@ export function ListField({ label, items, addLabel, onChange }: { label: string;
       <button
         type="button"
         onClick={() => {
-          setRows((r) => [...r, ""]);
+          const next = [...rows, ""];
+          setRows(next);
+          commit(next);
           focusNext.current = rows.length;
         }}
         style={{ ...reset, display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: LABEL_GREY, padding: "5px 0" }}
