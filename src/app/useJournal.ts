@@ -118,8 +118,16 @@ export function useJournal(today: string, onError: (e: unknown) => void) {
   useEffect(() => () => void flush(), [flush]); // closing the page saves what is waiting
   useEffect(() => {
     const onHide = () => void flush();
+    // iPhone (WKWebView) sends visibilitychange, not pagehide, when the app goes to the background
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") void flush();
+    };
     window.addEventListener("pagehide", onHide);
-    return () => window.removeEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [flush]);
 
   return {
