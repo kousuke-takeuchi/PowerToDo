@@ -78,4 +78,8 @@ jobs:
         run: rustup target add aarch64-apple-ios
       - name: Check the iOS target
         if: runner.os == 'macOS'
+        # The plugin's Swift package builds for this version; without it the build uses 13.0
+        # and HealthKit APIs from iOS 15 fail. Same as deploymentTarget in gen/apple/project.yml.
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         run: cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --lib
